@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Check,
   Clock,
   Disc3,
   Download,
@@ -10,6 +11,7 @@ import {
   ListMusic,
   Menu,
   Mic2,
+  Palette,
   Pencil,
   Play,
   Plus,
@@ -61,6 +63,12 @@ import {
   updateTrack,
 } from './lib/storage';
 import {
+  APP_THEMES,
+  AppThemeId,
+  loadSavedTheme,
+  saveTheme,
+} from './lib/themes';
+import {
   ABLoop,
   AlbumSortField,
   EQ_FREQUENCIES,
@@ -97,6 +105,9 @@ export default function App() {
   const [dragTargetPlaylistId, setDragTargetPlaylistId] = useState<string | null>(null);
 
   const [prefs, setPrefs] = useState<PlayerPrefs>(() => loadPlayerPrefs());
+  const [theme, setTheme] = useState<AppThemeId>(() => loadSavedTheme());
+  const [showThemeMenu, setShowThemeMenu] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [view, setView] = useState<ViewSelection>({ type: 'library' });
   const [searchQuery, setSearchQuery] = useState('');
   const [sortField, setSortField] = useState<SortField>('addedAt');
@@ -142,6 +153,7 @@ export default function App() {
   const fadeTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const dragCounterRef = useRef(0);
   const coverUrlsRef = useRef<Record<string, string>>({});
@@ -156,6 +168,19 @@ export default function App() {
   useEffect(() => {
     savePlayerPrefs(prefs);
   }, [prefs]);
+
+  // Apply and persist active theme
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    saveTheme(theme);
+  }, [theme]);
+
+  // Focus inline search input when opened
+  useEffect(() => {
+    if (searchOpen) {
+      window.setTimeout(() => searchInputRef.current?.focus(), 0);
+    }
+  }, [searchOpen]);
 
   // Keep coverUrlsRef synced for cleanup on unmount
   useEffect(() => {
@@ -1015,6 +1040,7 @@ export default function App() {
       {
         album: string;
         artist: string;
+        artistSet: Set<string>;
         coverUrl?: string;
         trackCount: number;
         totalDuration: number;
@@ -1022,18 +1048,22 @@ export default function App() {
       }
     >();
     for (const t of tracks) {
-      const key = `${t.album}\0${t.artist}`;
+      const normalizedAlbum = (t.album || 'Unknown Album').trim();
+      const key = normalizedAlbum.toLowerCase();
       const existing = map.get(key);
       const art = coverUrls[t.id] || t.coverSrc;
+      const trackArtist = (t.artist || 'Unknown Artist').trim();
       if (existing) {
         existing.trackCount += 1;
         existing.totalDuration += t.duration || 0;
+        existing.artistSet.add(trackArtist);
         if (!existing.coverUrl && art) existing.coverUrl = art;
         if (t.addedAt > existing.latestAddedAt) existing.latestAddedAt = t.addedAt;
       } else {
         map.set(key, {
-          album: t.album,
-          artist: t.artist,
+          album: normalizedAlbum,
+          artist: trackArtist,
+          artistSet: new Set([trackArtist]),
           coverUrl: art,
           trackCount: 1,
           totalDuration: t.duration || 0,
@@ -1041,7 +1071,15 @@ export default function App() {
         });
       }
     }
-    return Array.from(map.values());
+    return Array.from(map.values()).map((entry) => ({
+      album: entry.album,
+      artist: entry.artistSet.size > 1 ? 'Various Artists' : entry.artist,
+      artists: Array.from(entry.artistSet),
+      coverUrl: entry.coverUrl,
+      trackCount: entry.trackCount,
+      totalDuration: entry.totalDuration,
+      latestAddedAt: entry.latestAddedAt,
+    }));
   }, [coverUrls, tracks]);
 
   const visibleAlbums = useMemo(() => {
@@ -1049,7 +1087,9 @@ export default function App() {
     const list = q
       ? albums.filter(
           (a) =>
-            a.album.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q)
+            a.album.toLowerCase().includes(q) ||
+            a.artist.toLowerCase().includes(q) ||
+            a.artists.some((name) => name.toLowerCase().includes(q))
         )
       : [...albums];
     const dir = albumSortDirection === 'asc' ? 1 : -1;
@@ -1113,10 +1153,9 @@ export default function App() {
     if (view.type === 'library') {
       list = [...tracks];
     } else if (view.type === 'albums' && view.selectedAlbum) {
+      const targetAlbum = (view.selectedAlbum.album || 'Unknown Album').trim().toLowerCase();
       list = tracks.filter(
-        (t) =>
-          t.album === view.selectedAlbum!.album &&
-          t.artist === view.selectedAlbum!.artist
+        (t) => (t.album || 'Unknown Album').trim().toLowerCase() === targetAlbum
       );
     } else if (view.type === 'artists' && view.selectedArtist) {
       list = tracks.filter((t) => t.artist === view.selectedArtist);
@@ -1550,48 +1589,160 @@ export default function App() {
         {/* Main Viewport */}
         <main className="flex-1 min-w-0 flex flex-col h-full bg-[#0D0D0F] overflow-hidden">
           {/* Top Toolbar */}
-          <header className="h-14 px-4 sm:px-7 flex items-center justify-between gap-4 border-b border-white/[0.08] shrink-0">
-            <div className="flex items-center gap-3 min-w-0">
-              <button
-                type="button"
-                onClick={() => setMobileNavOpen(true)}
-                className="lg:hidden p-2 -ml-2 rounded-md text-[#9A9994] hover:text-[#F2F0EB]"
-                aria-label="Open menu"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
-              <span className="text-sm font-medium text-[#B8B6B0] truncate">
-                {navTitle}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-              {tracks.length > 0 && (
-                <div className="relative hidden sm:block">
-                  <Search className="w-3.5 h-3.5 text-[#7A7974] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <header className="h-14 px-4 sm:px-7 flex items-center justify-between gap-3 border-b border-white/[0.08] shrink-0">
+            {searchOpen ? (
+              <div className="flex items-center gap-2 w-full min-w-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchOpen(false);
+                    setSearchQuery('');
+                  }}
+                  className="p-2 -ml-2 rounded-md text-[#9A9994] hover:text-[#F2F0EB] shrink-0"
+                  aria-label="Close search"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+                <div className="relative flex-1 min-w-0">
                   <input
+                    ref={searchInputRef}
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search tracks, artists..."
-                    className="w-48 md:w-64 bg-[#16161A] border border-white/[0.08] rounded-lg pl-8 pr-3 py-1.5 text-xs text-[#F2F0EB] placeholder:text-[#686762] focus:border-[#E5A93C]/60 focus:outline-none"
+                    placeholder={
+                      view.type === 'albums'
+                        ? 'Search albums or artists...'
+                        : view.type === 'artists'
+                          ? 'Search artists...'
+                          : 'Search songs, albums, artists...'
+                    }
+                    className="w-full bg-transparent text-sm text-[#F2F0EB] placeholder:text-[#686762] py-1.5 focus:outline-none"
                   />
                 </div>
-              )}
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="p-2 rounded-md text-[#9A9994] hover:text-[#F2F0EB] shrink-0"
+                    aria-label="Clear search"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setMobileNavOpen(true)}
+                    className="lg:hidden p-2 -ml-2 rounded-md text-[#9A9994] hover:text-[#F2F0EB]"
+                    aria-label="Open menu"
+                  >
+                    <Menu className="w-5 h-5" />
+                  </button>
+                  <span className="text-sm font-medium text-[#B8B6B0] truncate">
+                    {navTitle}
+                  </span>
+                </div>
 
-              <button
-                type="button"
-                onClick={() => setMobileLyricsOpen((prev) => !prev)}
-                className={`xl:hidden p-2 rounded-md transition-colors ${
-                  mobileLyricsOpen
-                    ? 'text-[#E5A93C] bg-[#E5A93C]/12'
-                    : 'text-[#9A9994] hover:text-[#F2F0EB] hover:bg-white/[0.06]'
-                }`}
-                aria-label="Toggle lyrics"
-              >
-                <Mic2 className="w-4 h-4" />
-              </button>
-            </div>
+                <div className="flex items-center gap-1 sm:gap-2 shrink-0 relative">
+                  {tracks.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchOpen(true)}
+                      className="p-2 rounded-md text-[#9A9994] hover:text-[#F2F0EB] hover:bg-white/[0.06] transition-colors"
+                      aria-label="Search library"
+                      title="Search"
+                    >
+                      <Search className="w-4 h-4" />
+                    </button>
+                  )}
+
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setShowThemeMenu((prev) => !prev)}
+                      className={`p-2 rounded-md transition-colors ${
+                        showThemeMenu
+                          ? 'text-[#E5A93C] bg-white/[0.06]'
+                          : 'text-[#9A9994] hover:text-[#F2F0EB] hover:bg-white/[0.06]'
+                      }`}
+                      aria-label="Change theme"
+                      title="Theme"
+                    >
+                      <Palette className="w-4 h-4" />
+                    </button>
+
+                    {showThemeMenu && (
+                      <>
+                        <div
+                          className="fixed inset-0 z-40"
+                          onClick={() => setShowThemeMenu(false)}
+                        />
+                        <div className="absolute right-0 top-11 z-50 w-60 rounded-xl bg-[#1C1C21] border border-white/[0.08] shadow-2xl p-2 space-y-1">
+                          <div className="px-2.5 py-1.5 text-[11px] font-medium uppercase tracking-wider text-[#9A9994]">
+                            Theme
+                          </div>
+                          {APP_THEMES.map((option) => {
+                            const selected = option.id === theme;
+                            return (
+                              <button
+                                key={option.id}
+                                type="button"
+                                onClick={() => {
+                                  setTheme(option.id);
+                                  setShowThemeMenu(false);
+                                }}
+                                className={`w-full flex items-center gap-3 px-2.5 py-2 rounded-lg text-left transition-colors ${
+                                  selected
+                                    ? 'bg-white/[0.08] text-[#F2F0EB]'
+                                    : 'text-[#B8B6B0] hover:bg-white/[0.04]'
+                                }`}
+                              >
+                                <span
+                                  className="w-6 h-6 rounded-full shrink-0 flex items-center justify-center border border-white/20"
+                                  style={{ backgroundColor: option.canvas }}
+                                >
+                                  <span
+                                    className="w-3 h-3 rounded-full"
+                                    style={{ backgroundColor: option.accent }}
+                                  />
+                                </span>
+                                <span className="flex-1 min-w-0">
+                                  <span className="block text-xs font-medium text-[#F2F0EB] truncate">
+                                    {option.label}
+                                  </span>
+                                  <span className="block text-[10px] text-[#9A9994] truncate">
+                                    {option.subtitle}
+                                  </span>
+                                </span>
+                                {selected && (
+                                  <Check className="w-3.5 h-3.5 shrink-0 text-[#E5A93C]" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setMobileLyricsOpen((prev) => !prev)}
+                    className={`xl:hidden p-2 rounded-md transition-colors ${
+                      mobileLyricsOpen
+                        ? 'text-[#E5A93C] bg-[#E5A93C]/12'
+                        : 'text-[#9A9994] hover:text-[#F2F0EB] hover:bg-white/[0.06]'
+                    }`}
+                    aria-label="Toggle lyrics"
+                  >
+                    <Mic2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </>
+            )}
           </header>
 
           {/* Scrollable Content */}
@@ -1751,10 +1902,19 @@ export default function App() {
                       )}
                       <div className="flex flex-wrap items-center gap-2 text-xs text-[#8E8D88] mt-2 tabular-nums">
                         {view.type === 'albums' && !view.selectedAlbum ? (
-                          <span>
-                            {visibleAlbums.length}{' '}
-                            {visibleAlbums.length === 1 ? 'album' : 'albums'}
-                          </span>
+                          <>
+                            <span>
+                              {visibleAlbums.length}{' '}
+                              {visibleAlbums.length === 1 ? 'album' : 'albums'}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {visibleAlbums.reduce((sum, a) => sum + a.trackCount, 0)}{' '}
+                              {visibleAlbums.reduce((sum, a) => sum + a.trackCount, 0) === 1
+                                ? 'song'
+                                : 'songs'}
+                            </span>
+                          </>
                         ) : view.type === 'artists' && !view.selectedArtist ? (
                           <span>
                             {visibleArtists.length}{' '}
@@ -1763,8 +1923,9 @@ export default function App() {
                         ) : (
                           <>
                             <span>
-                              {visibleTracks.length}{' '}
-                              {visibleTracks.length === 1 ? 'song' : 'songs'}
+                              {view.type === 'library' && searchQuery.trim()
+                                ? `${visibleTracks.length} of ${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'}`
+                                : `${visibleTracks.length} ${visibleTracks.length === 1 ? 'song' : 'songs'}`}
                             </span>
                             {totalVisibleDuration > 0 && (
                               <>
@@ -1852,21 +2013,9 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Mobile Search + Sort Controls */}
+                {/* Sort Controls (search now lives cleanly in the top header) */}
                 {(view.type === 'library' || view.type === 'favorites' || view.type === 'albums') && (
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="relative flex-1 sm:hidden">
-                      <Search className="w-3.5 h-3.5 text-[#7A7974] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="search"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder={
-                          view.type === 'albums' ? 'Search albums...' : 'Search songs, albums...'
-                        }
-                        className="w-full bg-[#16161A] border border-white/[0.08] rounded-lg pl-8 pr-3 py-1.5 text-xs text-[#F2F0EB] placeholder:text-[#686762]"
-                      />
-                    </div>
+                  <div className="flex items-center justify-end gap-3">
                     {view.type === 'albums' && !view.selectedAlbum ? (
                       <div className="flex items-center gap-2 ml-auto">
                         <label htmlFor="album-sort-select" className="text-xs text-[#7A7974]">
@@ -2272,6 +2421,7 @@ export default function App() {
           isPlaying={isPlaying}
           currentTime={currentTime}
           duration={duration}
+          volume={prefs.muted ? 0 : prefs.volume}
           shuffle={prefs.shuffle}
           repeat={prefs.repeat}
           analyser={analyser}
@@ -2280,6 +2430,7 @@ export default function App() {
           onPrev={playPrev}
           onNext={() => playNext(false)}
           onSeek={handleSeek}
+          onVolumeChange={(v) => setPrefs((p) => ({ ...p, volume: v, muted: v === 0 }))}
           onToggleShuffle={() => setPrefs((p) => ({ ...p, shuffle: !p.shuffle }))}
           onCycleRepeat={() =>
             setPrefs((p) => ({

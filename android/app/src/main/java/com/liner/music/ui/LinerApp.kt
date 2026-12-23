@@ -1,7 +1,19 @@
 package com.liner.music.ui
 
+import android.content.Context
+import android.media.AudioManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,11 +21,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -25,18 +40,26 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -48,7 +71,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
@@ -56,6 +78,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,8 +89,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
@@ -80,11 +103,21 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,7 +131,13 @@ import com.liner.music.data.ArtistSummary
 import com.liner.music.data.PlaylistWithCount
 import com.liner.music.data.TrackEntity
 import com.liner.music.lyrics.LrcParser
+import com.liner.music.ui.theme.AppThemePreset
 import com.liner.music.ui.theme.LinerColors
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun LinerApp(
@@ -109,6 +148,7 @@ fun LinerApp(
 ) {
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val tracks by viewModel.filteredTracks.collectAsStateWithLifecycle()
     val albums by viewModel.filteredAlbums.collectAsStateWithLifecycle()
     val selectedAlbum by viewModel.selectedAlbum.collectAsStateWithLifecycle()
@@ -131,12 +171,46 @@ fun LinerApp(
     val parsedLyrics by viewModel.parsedLyrics.collectAsStateWithLifecycle()
     val lyricEntity by viewModel.activeLyricsEntity.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
     var showNowPlaying by remember { mutableStateOf(false) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
+    var showThemePicker by remember { mutableStateOf(false) }
+    var searchActive by remember { mutableStateOf(false) }
     var trackForPlaylistPicker by remember { mutableStateOf<TrackEntity?>(null) }
+    val searchFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(searchActive) {
+        if (searchActive) {
+            runCatching { searchFocusRequester.requestFocus() }
+        }
+    }
+
+    val fabTracks = when (selectedTab) {
+        LibraryTab.SONGS -> tracks
+        LibraryTab.FAVORITES -> favorites
+        LibraryTab.MOST_PLAYED -> mostPlayed
+        LibraryTab.RECENT -> recentTracks
+        LibraryTab.ALBUMS -> if (selectedAlbum != null) activeAlbumTracks else emptyList()
+        LibraryTab.ARTISTS -> if (selectedArtist != null) activeArtistTracks else emptyList()
+        LibraryTab.PLAYLISTS -> if (activePlaylistId != null) activePlaylistTracks else emptyList()
+    }
 
     Scaffold(
         containerColor = LinerColors.Canvas,
+        floatingActionButton = {
+            if (hasAudioPermission && fabTracks.isNotEmpty()) {
+                FloatingActionButton(
+                    onClick = { viewModel.playTracksShuffled(fabTracks) },
+                    containerColor = LinerColors.Amber,
+                    contentColor = LinerColors.OnAmber,
+                    shape = CircleShape,
+                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
+                    modifier = Modifier.size(54.dp)
+                ) {
+                    Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle play")
+                }
+            }
+        },
         topBar = {
             Column(modifier = Modifier.background(LinerColors.Surface)) {
                 TopAppBar(
@@ -144,26 +218,86 @@ fun LinerApp(
                         containerColor = LinerColors.Surface,
                         titleContentColor = LinerColors.Ink
                     ),
-                    title = {
-                        Text(
-                            text = "MyMusic",
-                            fontFamily = FontFamily.Serif,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    },
-                    actions = {
-                        if (selectedTab == LibraryTab.PLAYLISTS && activePlaylistId == null) {
-                            IconButton(onClick = { showCreatePlaylist = true }) {
-                                Icon(Icons.Rounded.Add, contentDescription = "New playlist", tint = LinerColors.Amber)
+                    navigationIcon = {
+                        if (searchActive) {
+                            IconButton(
+                                onClick = {
+                                    searchActive = false
+                                    viewModel.setSearchQuery("")
+                                }
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Close search",
+                                    tint = LinerColors.Ink
+                                )
                             }
                         }
-                        IconButton(onClick = { if (hasAudioPermission) viewModel.scanLibrary() else onRequestPermission() }) {
-                            Icon(
-                                Icons.Rounded.Refresh,
-                                contentDescription = "Rescan library",
-                                tint = if (isScanning) LinerColors.Amber else LinerColors.InkMuted
+                    },
+                    title = {
+                        if (searchActive) {
+                            val hint = when (selectedTab) {
+                                LibraryTab.ALBUMS -> "Search albums or artists..."
+                                LibraryTab.ARTISTS -> "Search artists..."
+                                else -> "Search songs, albums, artists..."
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = viewModel::setSearchQuery,
+                                singleLine = true,
+                                cursorBrush = SolidColor(LinerColors.Amber),
+                                textStyle = TextStyle(
+                                    color = LinerColors.Ink,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Normal
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(searchFocusRequester),
+                                decorationBox = { innerTextField ->
+                                    Box(contentAlignment = Alignment.CenterStart) {
+                                        if (searchQuery.isEmpty()) {
+                                            Text(hint, color = LinerColors.InkSubtle, fontSize = 15.sp)
+                                        }
+                                        innerTextField()
+                                    }
+                                }
                             )
+                        } else {
+                            Text(
+                                text = "MyMusic",
+                                fontFamily = FontFamily.Serif,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    },
+                    actions = {
+                        if (searchActive) {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = LinerColors.InkMuted)
+                                }
+                            }
+                        } else {
+                            IconButton(onClick = { searchActive = true }) {
+                                Icon(Icons.Rounded.Search, contentDescription = "Search", tint = LinerColors.Ink)
+                            }
+                            IconButton(onClick = { showThemePicker = true }) {
+                                Icon(Icons.Rounded.Palette, contentDescription = "Change theme", tint = LinerColors.InkMuted)
+                            }
+                            if (selectedTab == LibraryTab.PLAYLISTS && activePlaylistId == null) {
+                                IconButton(onClick = { showCreatePlaylist = true }) {
+                                    Icon(Icons.Rounded.Add, contentDescription = "New playlist", tint = LinerColors.Amber)
+                                }
+                            }
+                            IconButton(onClick = { if (hasAudioPermission) viewModel.scanLibrary() else onRequestPermission() }) {
+                                Icon(
+                                    Icons.Rounded.Refresh,
+                                    contentDescription = "Rescan library",
+                                    tint = if (isScanning) LinerColors.Amber else LinerColors.InkMuted
+                                )
+                            }
                         }
                     }
                 )
@@ -234,11 +368,14 @@ fun LinerApp(
             } else {
                 when (selectedTab) {
                     LibraryTab.SONGS -> {
+                        val songsCountText = if (searchQuery.isNotBlank()) {
+                            "${tracks.size} of ${allTracks.size} ${if (allTracks.size == 1) "Song" else "Songs"}"
+                        } else {
+                            "${allTracks.size} ${if (allTracks.size == 1) "Song" else "Songs"}"
+                        }
                         Column(Modifier.fillMaxSize()) {
-                            SearchAndSortBar(
-                                query = searchQuery,
-                                onQueryChange = viewModel::setSearchQuery,
-                                placeholder = "Search songs, albums, artists",
+                            CountAndSortHeader(
+                                countLabel = songsCountText,
                                 sortLabel = songSort.label,
                                 ascending = songSortAscending,
                                 sortOptions = SongSortOption.entries.map { it.label },
@@ -310,11 +447,11 @@ fun LinerApp(
                     LibraryTab.ALBUMS -> {
                         val openAlbum = selectedAlbum
                         if (openAlbum == null) {
+                            val totalAlbumSongs = albums.sumOf { it.trackCount }
+                            val albumsCountText = "${albums.size} ${if (albums.size == 1) "Album" else "Albums"} · $totalAlbumSongs ${if (totalAlbumSongs == 1) "Song" else "Songs"}"
                             Column(Modifier.fillMaxSize()) {
-                                SearchAndSortBar(
-                                    query = searchQuery,
-                                    onQueryChange = viewModel::setSearchQuery,
-                                    placeholder = "Search albums or artists",
+                                CountAndSortHeader(
+                                    countLabel = albumsCountText,
                                     sortLabel = albumSort.label,
                                     ascending = albumSortAscending,
                                     sortOptions = AlbumSortOption.entries.map { it.label },
@@ -347,15 +484,18 @@ fun LinerApp(
                         val openArtist = selectedArtist
                         if (openArtist == null) {
                             Column(Modifier.fillMaxSize()) {
-                                OutlinedTextField(
-                                    value = searchQuery,
-                                    onValueChange = viewModel::setSearchQuery,
-                                    placeholder = { Text("Search artists", color = LinerColors.InkSubtle, fontSize = 13.sp) },
-                                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = LinerColors.InkMuted) },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                                    shape = RoundedCornerShape(10.dp)
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${artists.size} ${if (artists.size == 1) "Artist" else "Artists"}",
+                                        color = LinerColors.InkMuted,
+                                        fontSize = 13.sp
+                                    )
+                                }
                                 ArtistsGrid(
                                     artists = artists,
                                     emptyMessage = if (isScanning) "Scanning artists..." else "No matching artists found.",
@@ -469,6 +609,16 @@ fun LinerApp(
         )
     }
 
+    if (showThemePicker) {
+        ThemePickerDialog(
+            currentTheme = LinerColors.activeTheme,
+            onSelectTheme = { preset ->
+                LinerColors.selectTheme(preset, context)
+            },
+            onDismiss = { showThemePicker = false }
+        )
+    }
+
     trackForPlaylistPicker?.let { track ->
         AlertDialog(
             onDismissRequest = { trackForPlaylistPicker = null },
@@ -538,10 +688,8 @@ fun LinerApp(
 }
 
 @Composable
-private fun SearchAndSortBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    placeholder: String,
+private fun CountAndSortHeader(
+    countLabel: String,
     sortLabel: String,
     ascending: Boolean,
     sortOptions: List<String>,
@@ -550,27 +698,30 @@ private fun SearchAndSortBar(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = { Text(placeholder, color = LinerColors.InkSubtle, fontSize = 13.sp) },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = LinerColors.InkMuted) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = countLabel,
+            color = LinerColors.InkMuted,
+            fontSize = 13.sp,
+            fontFamily = FontFamily.SansSerif
         )
-        Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Box {
-                TextButton(onClick = { menuOpen = true }) {
-                    Icon(Icons.Rounded.Sort, contentDescription = null, tint = LinerColors.InkMuted, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Sort: $sortLabel", color = LinerColors.InkMuted, fontSize = 12.sp)
+                TextButton(
+                    onClick = { menuOpen = true },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = sortLabel,
+                        color = LinerColors.InkMuted,
+                        fontSize = 13.sp
+                    )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     sortOptions.forEachIndexed { idx, label ->
@@ -589,7 +740,7 @@ private fun SearchAndSortBar(
                     }
                 }
             }
-            IconButton(onClick = onToggleDirection, modifier = Modifier.size(34.dp)) {
+            IconButton(onClick = onToggleDirection, modifier = Modifier.size(32.dp)) {
                 Icon(
                     imageVector = if (ascending) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
                     contentDescription = "Toggle sort order",
@@ -599,6 +750,90 @@ private fun SearchAndSortBar(
             }
         }
     }
+}
+
+@Composable
+private fun ThemePickerDialog(
+    currentTheme: AppThemePreset,
+    onSelectTheme: (AppThemePreset) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = LinerColors.SurfaceElevated,
+        title = {
+            Text(
+                text = "App Theme",
+                color = LinerColors.Ink,
+                fontFamily = FontFamily.Serif,
+                fontSize = 20.sp
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppThemePreset.entries.forEach { preset ->
+                    val selected = preset == currentTheme
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) preset.palette.amber.copy(alpha = 0.14f) else LinerColors.Surface)
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) preset.palette.amber else LinerColors.Hairline,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .clickable { onSelectTheme(preset) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(preset.palette.canvas)
+                                .border(1.5.dp, preset.palette.inkMuted.copy(alpha = 0.3f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(preset.palette.amber)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = preset.label,
+                                color = LinerColors.Ink,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = preset.subtitle,
+                                color = LinerColors.InkMuted,
+                                fontSize = 11.sp
+                            )
+                        }
+                        if (selected) {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = "Selected",
+                                tint = preset.palette.amber,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = LinerColors.Amber)
+            }
+        }
+    )
 }
 
 @Composable
@@ -1113,9 +1348,27 @@ private fun NowPlayingSheet(
     onStartSleepTimer: (Int) -> Unit,
     onCancelSleepTimer: () -> Unit
 ) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val audioManager = remember(context) {
+        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
+    val maxVolume = remember(audioManager) {
+        audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    }
+
     var showLyrics by remember { mutableStateOf(false) }
     var speedMenuOpen by remember { mutableStateOf(false) }
     var sleepMenuOpen by remember { mutableStateOf(false) }
+    var showVolumeHud by remember { mutableStateOf(false) }
+    var volumePercent by remember {
+        mutableStateOf((audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) * 100f / maxVolume).roundToInt())
+    }
+    var hideVolumeJob by remember { mutableStateOf<Job?>(null) }
+    val dragOffsetX = remember { Animatable(0f) }
+    var activeSwipeHint by remember { mutableStateOf(0) } // -1 = prev, 1 = next, 0 = none
+
     val activeLyricIdx by remember(parsedLyrics, playback.positionMs, offsetMs) {
         derivedStateOf {
             if (!parsedLyrics.isSynced) -1
@@ -1130,10 +1383,16 @@ private fun NowPlayingSheet(
         }
     }
 
+    val skipThresholdPx = with(density) { 68.dp.toPx() }
+    val maxDragPx = with(density) { 150.dp.toPx() }
+    val fullVolumeDragPx = with(density) { 260.dp.toPx() }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 16.dp),
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
@@ -1160,7 +1419,7 @@ private fun NowPlayingSheet(
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
 
         if (showLyrics) {
             Row(
@@ -1209,12 +1468,184 @@ private fun NowPlayingSheet(
                 }
             }
         } else {
-            Spacer(Modifier.weight(1f))
-            TrackCover(
-                uri = track.albumArtUri,
-                modifier = Modifier.size(268.dp).clip(RoundedCornerShape(16.dp))
+            // Interactive gesture stage:
+            // - Swipe right-to-left (slide right side in) -> Next song
+            // - Swipe left-to-right (slide left side in) -> Previous song
+            // - Scroll/drag up or down -> Adjust media volume
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .pointerInput(track.id, maxVolume) {
+                        var axisLocked = 0 // 0 = undecided, 1 = horizontal skip, 2 = vertical volume
+                        var startVolRatio = 0f
+                        var verticalAccum = 0f
+                        var lastStep = -1
+
+                        detectDragGestures(
+                            onDragStart = {
+                                axisLocked = 0
+                                verticalAccum = 0f
+                                activeSwipeHint = 0
+                                val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                startVolRatio = curVol.toFloat() / maxVolume.toFloat()
+                                lastStep = curVol
+                            },
+                            onDrag = { change, dragAmount ->
+                                if (axisLocked == 0) {
+                                    if (abs(dragAmount.x) > 6f || abs(dragAmount.y) > 6f) {
+                                        axisLocked = if (abs(dragAmount.x) > abs(dragAmount.y)) 1 else 2
+                                    }
+                                }
+                                if (axisLocked == 1) {
+                                    change.consume()
+                                    val nextOffset = (dragOffsetX.value + dragAmount.x).coerceIn(-maxDragPx, maxDragPx)
+                                    scope.launch { dragOffsetX.snapTo(nextOffset) }
+                                    activeSwipeHint = when {
+                                        nextOffset < -skipThresholdPx * 0.45f -> 1
+                                        nextOffset > skipThresholdPx * 0.45f -> -1
+                                        else -> 0
+                                    }
+                                } else if (axisLocked == 2) {
+                                    change.consume()
+                                    verticalAccum -= dragAmount.y
+                                    val newRatio = (startVolRatio + verticalAccum / fullVolumeDragPx).coerceIn(0f, 1f)
+                                    val newStep = (newRatio * maxVolume).roundToInt().coerceIn(0, maxVolume)
+                                    if (newStep != lastStep) {
+                                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, newStep, 0)
+                                        lastStep = newStep
+                                    }
+                                    volumePercent = (newRatio * 100f).roundToInt()
+                                    hideVolumeJob?.cancel()
+                                    showVolumeHud = true
+                                }
+                            },
+                            onDragEnd = {
+                                if (axisLocked == 1) {
+                                    val dx = dragOffsetX.value
+                                    if (dx < -skipThresholdPx) {
+                                        onNext()
+                                    } else if (dx > skipThresholdPx) {
+                                        onPrev()
+                                    }
+                                    activeSwipeHint = 0
+                                    scope.launch { dragOffsetX.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f)) }
+                                } else if (axisLocked == 2) {
+                                    hideVolumeJob?.cancel()
+                                    hideVolumeJob = scope.launch {
+                                        delay(1_150L)
+                                        showVolumeHud = false
+                                    }
+                                }
+                            },
+                            onDragCancel = {
+                                activeSwipeHint = 0
+                                scope.launch { dragOffsetX.animateTo(0f, spring()) }
+                                hideVolumeJob?.cancel()
+                                hideVolumeJob = scope.launch {
+                                    delay(900L)
+                                    showVolumeHud = false
+                                }
+                            }
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                // Swipe previous / next edge cues
+                AnimatedVisibility(
+                    visible = activeSwipeHint == -1,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.CenterStart)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = LinerColors.Amber, modifier = Modifier.size(32.dp))
+                        Text("Prev", color = LinerColors.Amber, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                AnimatedVisibility(
+                    visible = activeSwipeHint == 1,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = LinerColors.Amber, modifier = Modifier.size(32.dp))
+                        Text("Next", color = LinerColors.Amber, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                // Album artwork translating with horizontal swipe
+                TrackCover(
+                    uri = track.albumArtUri,
+                    modifier = Modifier
+                        .size(272.dp)
+                        .graphicsLayer {
+                            translationX = dragOffsetX.value
+                            val progress = (abs(dragOffsetX.value) / maxDragPx).coerceIn(0f, 1f)
+                            alpha = 1f - progress * 0.35f
+                            scaleX = 1f - progress * 0.06f
+                            scaleY = 1f - progress * 0.06f
+                        }
+                        .clip(RoundedCornerShape(16.dp))
+                )
+
+                // Floating vertical volume HUD pill
+                AnimatedVisibility(
+                    visible = showVolumeHud,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.Center)
+                ) {
+                    Surface(
+                        color = LinerColors.SurfaceElevated.copy(alpha = 0.94f),
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, LinerColors.Hairline),
+                        shadowElevation = 8.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (volumePercent == 0) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                contentDescription = "Volume",
+                                tint = LinerColors.Amber,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(104.dp)
+                                    .height(5.dp)
+                                    .clip(CircleShape)
+                                    .background(LinerColors.Hairline)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth((volumePercent / 100f).coerceIn(0f, 1f))
+                                        .clip(CircleShape)
+                                        .background(LinerColors.Amber)
+                                )
+                            }
+                            Text(
+                                text = "$volumePercent%",
+                                color = LinerColors.Ink,
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                text = "Swipe art for prev / next · Drag up / down for volume",
+                color = LinerColors.InkSubtle,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(bottom = 14.dp)
             )
-            Spacer(Modifier.weight(1f))
         }
 
         Column(Modifier.fillMaxWidth()) {
@@ -1233,18 +1664,15 @@ private fun NowPlayingSheet(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
             val maxMs = playback.durationMs.coerceAtLeast(1L)
-            Slider(
-                value = playback.positionMs.coerceIn(0L, maxMs).toFloat(),
-                onValueChange = { onSeek(it.toLong()) },
-                valueRange = 0f..maxMs.toFloat(),
-                colors = SliderDefaults.colors(
-                    thumbColor = LinerColors.Amber,
-                    activeTrackColor = LinerColors.Amber,
-                    inactiveTrackColor = LinerColors.Hairline
-                )
+            StudioSeekBar(
+                positionMs = playback.positionMs.coerceIn(0L, maxMs),
+                durationMs = maxMs,
+                loopStartMs = playback.loopStartMs,
+                loopEndMs = playback.loopEndMs,
+                onSeek = onSeek
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(LrcParser.formatDuration(playback.positionMs), color = LinerColors.InkMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
@@ -1394,6 +1822,82 @@ private fun NowPlayingSheet(
             }
             Spacer(Modifier.height(12.dp))
         }
+    }
+}
+
+@Composable
+private fun StudioSeekBar(
+    positionMs: Long,
+    durationMs: Long,
+    loopStartMs: Long?,
+    loopEndMs: Long?,
+    onSeek: (Long) -> Unit
+) {
+    val safeMax = durationMs.coerceAtLeast(1L)
+    var barWidthPx by remember { mutableStateOf(1f) }
+    val density = LocalDensity.current
+    val progress = (positionMs.toFloat() / safeMax.toFloat()).coerceIn(0f, 1f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .onSizeChanged { barWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .pointerInput(safeMax) {
+                detectTapGestures { offset ->
+                    val ratio = (offset.x / barWidthPx).coerceIn(0f, 1f)
+                    onSeek((ratio * safeMax).toLong())
+                }
+            }
+            .pointerInput(safeMax) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    val ratio = (change.position.x / barWidthPx).coerceIn(0f, 1f)
+                    onSeek((ratio * safeMax).toLong())
+                }
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        // Slim background track
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(LinerColors.Hairline)
+        )
+        // Optional A-B loop segment highlight
+        if (loopStartMs != null && loopEndMs != null && loopEndMs > loopStartMs) {
+            val startFrac = (loopStartMs.toFloat() / safeMax.toFloat()).coerceIn(0f, 1f)
+            val endFrac = (loopEndMs.toFloat() / safeMax.toFloat()).coerceIn(startFrac, 1f)
+            val barWidthDp = with(density) { barWidthPx.toDp() }
+            Box(
+                modifier = Modifier
+                    .padding(start = barWidthDp * startFrac)
+                    .width((barWidthDp * (endFrac - startFrac)).coerceAtLeast(2.dp))
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(LinerColors.Amber.copy(alpha = 0.4f))
+            )
+        }
+        // Active filled track
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(progress)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(LinerColors.Amber)
+        )
+        // Circular thumb
+        val thumbRadiusPx = with(density) { 6.dp.toPx() }
+        val thumbOffsetX = ((barWidthPx * progress) - thumbRadiusPx).coerceIn(0f, (barWidthPx - thumbRadiusPx * 2f).coerceAtLeast(0f))
+        Box(
+            modifier = Modifier
+                .graphicsLayer { translationX = thumbOffsetX }
+                .size(12.dp)
+                .clip(CircleShape)
+                .background(LinerColors.Amber)
+        )
     }
 }
 

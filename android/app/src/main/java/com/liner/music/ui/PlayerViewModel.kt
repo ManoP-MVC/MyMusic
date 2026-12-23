@@ -177,7 +177,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     val activeAlbumTracks: StateFlow<List<TrackEntity>> = _selectedAlbum
         .flatMapLatest { key ->
             if (key == null) flowOf(emptyList())
-            else dao.observeTracksForAlbum(key.album, key.artist)
+            else dao.observeTracksForAlbum(key.album)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

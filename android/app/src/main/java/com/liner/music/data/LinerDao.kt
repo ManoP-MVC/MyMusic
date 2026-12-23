@@ -20,15 +20,15 @@ interface LinerDao {
 
     @Query(
         """
-        SELECT album,
-               artist,
+        SELECT MIN(album) AS album,
+               CASE WHEN COUNT(DISTINCT artist) > 1 THEN 'Various Artists' ELSE MIN(artist) END AS artist,
                MAX(albumArtUri) AS albumArtUri,
                COUNT(*) AS trackCount,
                SUM(durationMs) AS totalDurationMs,
                MAX(addedAt) AS latestAddedAt
         FROM tracks
-        GROUP BY album, artist
-        ORDER BY album COLLATE NOCASE ASC
+        GROUP BY LOWER(TRIM(album))
+        ORDER BY MIN(album) COLLATE NOCASE ASC
         """
     )
     fun observeAlbums(): Flow<List<AlbumSummary>>
@@ -36,11 +36,11 @@ interface LinerDao {
     @Query(
         """
         SELECT * FROM tracks
-        WHERE album = :album AND artist = :artist
+        WHERE LOWER(TRIM(album)) = LOWER(TRIM(:album))
         ORDER BY title COLLATE NOCASE ASC
         """
     )
-    fun observeTracksForAlbum(album: String, artist: String): Flow<List<TrackEntity>>
+    fun observeTracksForAlbum(album: String): Flow<List<TrackEntity>>
 
     @Query(
         """

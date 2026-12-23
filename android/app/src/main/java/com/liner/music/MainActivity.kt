@@ -11,14 +11,18 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import com.liner.music.ui.LinerApp
 import com.liner.music.ui.PlayerViewModel
+import com.liner.music.ui.theme.LinerColors
 import com.liner.music.ui.theme.LinerTheme
 
 class MainActivity : ComponentActivity() {
@@ -26,6 +30,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        LinerColors.loadSavedTheme(this)
         enableEdgeToEdge()
 
         val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -35,7 +40,15 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            LinerTheme {
+            val activeTheme = LinerColors.activeTheme
+            val view = LocalView.current
+            SideEffect {
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = activeTheme.palette.isLight
+                controller.isAppearanceLightNavigationBars = activeTheme.palette.isLight
+            }
+
+            LinerTheme(preset = activeTheme) {
                 var hasPermission by remember {
                     mutableStateOf(
                         ContextCompat.checkSelfPermission(this, permission) ==

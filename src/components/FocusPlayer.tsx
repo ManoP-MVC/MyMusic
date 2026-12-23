@@ -1,5 +1,7 @@
 import {
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Heart,
   Pause,
   Play,
@@ -8,8 +10,10 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
-import { useState } from 'react';
+import { PointerEvent, useEffect, useRef, useState, WheelEvent } from 'react';
 import { formatDuration } from '../lib/lrc';
 import { RepeatMode, Track } from '../types/music';
 import { CoverArt } from './CoverArt';
@@ -22,6 +26,7 @@ interface FocusPlayerProps {
   isPlaying: boolean;
   currentTime: number;
   duration: number;
+  volume: number;
   shuffle: boolean;
   repeat: RepeatMode;
   analyser: AnalyserNode | null;
@@ -30,11 +35,16 @@ interface FocusPlayerProps {
   onPrev: () => void;
   onNext: () => void;
   onSeek: (time: number) => void;
+  onVolumeChange: (volume: number) => void;
   onToggleShuffle: () => void;
   onCycleRepeat: () => void;
   onToggleFavorite: (trackId: string) => void;
   onSaveLyrics: (trackId: string, rawLyrics: string, offsetMs?: number) => void;
 }
+
+const SKIP_THRESHOLD_PX = 64;
+const MAX_DRAG_PX = 140;
+const FULL_VOLUME_DRAG_PX = 240;
 
 export function FocusPlayer({
   track,
@@ -42,6 +52,7 @@ export function FocusPlayer({
   isPlaying,
   currentTime,
   duration,
+  volume,
   shuffle,
   repeat,
   analyser,
@@ -50,14 +61,126 @@ export function FocusPlayer({
   onPrev,
   onNext,
   onSeek,
+  onVolumeChange,
   onToggleShuffle,
   onCycleRepeat,
   onToggleFavorite,
   onSaveLyrics,
 }: FocusPlayerProps) {
   const [showMobileLyrics, setShowMobileLyrics] = useState(false);
+  const [dragOffsetX, setDragOffsetX] = useState(0);
+  const [swipeHint, setSwipeHint] = useState<'prev' | 'next' | null>(null);
+  const [showVolumeHud, setShowVolumeHud] = useState(false);
+
+  const hudTimerRef = useRef<number | null>(null);
+  const gestureRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startVol: number;
+    axis: 'none' | 'x' | 'y';
+  }>({
+    active: false,
+    pointerId: -1,
+    startX: 0,
+    startY: 0,
+    startVol: volume,
+    axis: 'none',
+  });
+
   const effectiveDuration = duration > 0 ? duration : track.duration;
   const pct = effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
+  const volumePercent = Math.round(volume * 100);
+
+  const triggerVolumeHud = () => {
+    setShowVolumeHud(true);
+    if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
+    hudTimerRef.current = window.setTimeout(() => setShowVolumeHud(false), 1150);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
+    };
+  }, []);
+
+  const handleStageWheel = (e: WheelEvent<HTMLDivElement>) => {
+    if (Math.abs(e.deltaY) < 1) return;
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.05 : -0.05;
+    const next = Math.min(1, Math.max(0, Number((volume + delta).toFixed(2))));
+    onVolumeChange(next);
+    triggerVolumeHud();
+  };
+
+  const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    gestureRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startVol: volume,
+      axis: 'none',
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    const g = gestureRef.current;
+    if (!g.active || g.pointerId !== e.pointerId) return;
+
+    const dx = e.clientX - g.startX;
+    const dy = e.clientY - g.startY;
+
+    if (g.axis === 'none') {
+      if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+        g.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      } else {
+        return;
+      }
+    }
+
+    if (g.axis === 'x') {
+      const clamped = Math.max(-MAX_DRAG_PX, Math.min(MAX_DRAG_PX, dx));
+      setDragOffsetX(clamped);
+      if (clamped < -SKIP_THRESHOLD_PX * 0.45) {
+        setSwipeHint('next');
+      } else if (clamped > SKIP_THRESHOLD_PX * 0.45) {
+        setSwipeHint('prev');
+      } else {
+        setSwipeHint(null);
+      }
+    } else if (g.axis === 'y') {
+      const next = Math.min(1, Math.max(0, Number((g.startVol - dy / FULL_VOLUME_DRAG_PX).toFixed(2))));
+      onVolumeChange(next);
+      triggerVolumeHud();
+    }
+  };
+
+  const finishGesture = (e: PointerEvent<HTMLDivElement>) => {
+    const g = gestureRef.current;
+    if (!g.active || g.pointerId !== e.pointerId) return;
+
+    if (g.axis === 'x') {
+      const dx = e.clientX - g.startX;
+      if (dx < -SKIP_THRESHOLD_PX) {
+        onNext();
+      } else if (dx > SKIP_THRESHOLD_PX) {
+        onPrev();
+      }
+    }
+
+    g.active = false;
+    g.axis = 'none';
+    setDragOffsetX(0);
+    setSwipeHint(null);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  const dragProgress = Math.min(1, Math.abs(dragOffsetX) / MAX_DRAG_PX);
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[#0B0B0D] text-[#F2F0EB]">
@@ -130,21 +253,82 @@ export function FocusPlayer({
 
       {/* Main Split Stage */}
       <div className="relative z-10 flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 max-w-[1400px] w-full mx-auto px-6 sm:px-10 py-6 gap-8 lg:gap-12 overflow-hidden">
-        {/* Left: Artwork, Title, Visualizer, Transport */}
+        {/* Left: Artwork Gesture Stage, Title, Visualizer, Transport */}
         <div
-          className={`lg:col-span-5 flex-col items-center justify-center min-h-0 gap-6 ${
+          className={`lg:col-span-5 flex-col items-center justify-center min-h-0 gap-5 ${
             showMobileLyrics ? 'hidden lg:flex' : 'flex'
           }`}
         >
-          <div className="relative w-56 h-56 sm:w-72 sm:h-72 lg:w-80 lg:h-80 shrink-0">
-            <CoverArt
-              src={coverUrl}
-              alt={`${track.title} cover art`}
-              className="w-full h-full shadow-2xl shadow-black/70"
-              iconClassName="w-16 h-16"
-              roundedClassName="rounded-xl"
-            />
+          <div
+            onWheel={handleStageWheel}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={finishGesture}
+            onPointerCancel={finishGesture}
+            className="relative w-full max-w-sm flex items-center justify-center select-none touch-none cursor-grab active:cursor-grabbing py-2"
+            aria-label="Swipe left or right to skip track, scroll or drag up and down to adjust volume"
+          >
+            {/* Side Skip Hints */}
+            <div
+              className={`absolute left-1 flex flex-col items-center text-[#E5A93C] transition-opacity duration-150 pointer-events-none ${
+                swipeHint === 'prev' ? 'opacity-100' : 'opacity-0'
+              }`}
+            >
+              <ChevronLeft className="w-7 h-7" />
+              <span className="text-[11px] font-semibold">Prev</span>
+            </div>
+            <div
+              className={`absolute right-1 flex flex-col items-center text-[#E5A93C] transition-opacity duration-150 pointer-events-none ${
+                swipeHint === 'next' ? 'opacity-100' : 'opacity-0'
+              }`}
+            >
+              <ChevronRight className="w-7 h-7" />
+              <span className="text-[11px] font-semibold">Next</span>
+            </div>
+
+            <div
+              style={{
+                transform: `translateX(${dragOffsetX}px) scale(${1 - dragProgress * 0.05})`,
+                opacity: 1 - dragProgress * 0.3,
+                transition: dragOffsetX === 0 ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease' : 'none',
+              }}
+              className="relative w-56 h-56 sm:w-72 sm:h-72 lg:w-80 lg:h-80 shrink-0 pointer-events-none"
+            >
+              <CoverArt
+                src={coverUrl}
+                alt={`${track.title} cover art`}
+                className="w-full h-full shadow-2xl shadow-black/70"
+                iconClassName="w-16 h-16"
+                roundedClassName="rounded-xl"
+              />
+            </div>
+
+            {/* Transient Volume HUD */}
+            {showVolumeHud && (
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                <div className="flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[#1C1C21]/95 border border-white/[0.08] shadow-xl">
+                  {volumePercent === 0 ? (
+                    <VolumeX className="w-4 h-4 text-[#E5A93C]" />
+                  ) : (
+                    <Volume2 className="w-4 h-4 text-[#E5A93C]" />
+                  )}
+                  <div className="w-24 h-1.5 rounded-full bg-white/[0.12] overflow-hidden">
+                    <div
+                      className="h-full bg-[#E5A93C] rounded-full"
+                      style={{ width: `${volumePercent}%` }}
+                    />
+                  </div>
+                  <span className="text-xs font-mono tabular-nums text-[#F2F0EB] w-8 text-right">
+                    {volumePercent}%
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
+
+          <p className="text-[11px] text-[#7A7974] -mt-2 text-center">
+            Swipe art for prev / next · Scroll or drag up / down for volume
+          </p>
 
           <div className="text-center max-w-sm w-full">
             <h1 className="font-serif text-2xl sm:text-3xl font-medium tracking-tight text-[#F6F4EF] truncate">
