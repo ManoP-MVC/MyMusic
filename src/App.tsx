@@ -39,6 +39,7 @@ import { PlayerBar } from './components/PlayerBar';
 import { PlaylistModal } from './components/PlaylistModal';
 import { TrackList } from './components/TrackList';
 import { TrackMetadataModal } from './components/TrackMetadataModal';
+import { TrimModal } from './components/TrimModal';
 import { formatTotalDuration } from './lib/lrc';
 import {
   extractTrackMetadata,
@@ -134,6 +135,7 @@ export default function App() {
     | null
   >(null);
   const [editingTrack, setEditingTrack] = useState<Track | null>(null);
+  const [trimmingTrack, setTrimmingTrack] = useState<Track | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
 
@@ -1261,6 +1263,39 @@ export default function App() {
     e.target.value = '';
   };
 
+  const handleSaveTrimmedClip = useCallback(
+    async (sourceTrack: Track, wavBlob: Blob, durationSec: number, clipTitle: string) => {
+      const newId = createId('track');
+      const coverBlob = await getCoverBlob(sourceTrack.id);
+      const safeFile = `${clipTitle.replace(/[^\w\s-]/g, '').trim() || 'trimmed_clip'}.wav`;
+      const newTrack: Track = {
+        id: newId,
+        title: clipTitle,
+        artist: sourceTrack.artist,
+        album: sourceTrack.album,
+        year: sourceTrack.year,
+        duration: durationSec,
+        fileName: safeFile,
+        mimeType: 'audio/wav',
+        fileSize: wavBlob.size,
+        addedAt: Date.now(),
+        favorite: false,
+        playCount: 0,
+        hasCoverBlob: Boolean(coverBlob),
+        coverSrc: !coverBlob ? sourceTrack.coverSrc : undefined,
+        lyricsOffsetMs: 0,
+      };
+      await saveTrackWithMedia(newTrack, wavBlob, coverBlob ?? undefined);
+      setTracks((prev) => [newTrack, ...prev]);
+      if (coverBlob) {
+        const url = URL.createObjectURL(coverBlob);
+        setCoverUrls((prev) => ({ ...prev, [newId]: url }));
+      }
+      showToast(`Saved "${clipTitle}" to library.`);
+    },
+    [showToast]
+  );
+
   const navTitle =
     view.type === 'library'
       ? 'All Songs'
@@ -2357,6 +2392,9 @@ export default function App() {
         onOpenFocus={() => {
           if (currentTrack) setShowFocus(true);
         }}
+        onOpenTrim={() => {
+          if (currentTrack) setTrimmingTrack(currentTrack);
+        }}
       />
 
       {/* Sound, Equalizer, Crossfade & Sleep Timer Popover */}
@@ -2440,6 +2478,16 @@ export default function App() {
           }
           onToggleFavorite={handleToggleFavorite}
           onSaveLyrics={handleSaveLyrics}
+          onOpenTrim={() => setTrimmingTrack(currentTrack)}
+        />
+      )}
+
+      {/* Audio Trimmer Modal */}
+      {trimmingTrack && (
+        <TrimModal
+          track={trimmingTrack}
+          onClose={() => setTrimmingTrack(null)}
+          onSaveToLibrary={handleSaveTrimmedClip}
         />
       )}
 

@@ -8,6 +8,7 @@ import {
   Play,
   Repeat,
   Repeat1,
+  Scissors,
   Shuffle,
   SkipBack,
   SkipForward,
@@ -49,6 +50,7 @@ interface PlayerBarProps {
   onToggleEQ: () => void;
   onOpenQueue: () => void;
   onOpenFocus: () => void;
+  onOpenTrim: () => void;
 }
 
 export function PlayerBar({
@@ -80,6 +82,7 @@ export function PlayerBar({
   onToggleEQ,
   onOpenQueue,
   onOpenFocus,
+  onOpenTrim,
 }: PlayerBarProps) {
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [hoverPct, setHoverPct] = useState(0);
@@ -309,6 +312,17 @@ export function PlayerBar({
 
       {/* Right: Lyrics, Queue, Sound/Timer, Volume */}
       <div className="hidden sm:flex items-center justify-end gap-1.5 w-[28%]">
+        <button
+          type="button"
+          disabled={!track}
+          onClick={onOpenTrim}
+          className="p-2 rounded-md text-[#8E8D88] hover:text-[#F2F0EB] hover:bg-white/[0.06] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          aria-label="Trim audio"
+          title="Trim audio"
+        >
+          <Scissors className="w-4 h-4" />
+        </button>
+
         <button
           type="button"
           onClick={onToggleLyrics}

@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -76,6 +77,9 @@ import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
@@ -87,6 +91,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
@@ -98,12 +103,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -177,6 +184,7 @@ fun LinerApp(
     var showThemePicker by remember { mutableStateOf(false) }
     var searchActive by remember { mutableStateOf(false) }
     var trackForPlaylistPicker by remember { mutableStateOf<TrackEntity?>(null) }
+    var trackToTrim by remember { mutableStateOf<TrackEntity?>(null) }
     val searchFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(searchActive) {
@@ -681,9 +689,30 @@ fun LinerApp(
                 onSetSpeed = viewModel::setPlaybackSpeed,
                 onCycleAbLoop = viewModel::cycleAbLoop,
                 onStartSleepTimer = viewModel::startSleepTimerMinutes,
-                onCancelSleepTimer = viewModel::cancelSleepTimer
+                onCancelSleepTimer = viewModel::cancelSleepTimer,
+                onOpenTrim = { trackToTrim = activeTrack }
             )
         }
+    }
+
+    trackToTrim?.let { target ->
+        TrimAudioDialog(
+            track = target,
+            playback = playback,
+            onPreviewStart = { startMs -> viewModel.playFrom(startMs) },
+            onPreviewStop = { viewModel.pausePlayback() },
+            onSaveTrim = { startMs, endMs, title, applyFade, onDone ->
+                viewModel.trimTrack(
+                    track = target,
+                    startMs = startMs,
+                    endMs = endMs,
+                    outputTitle = title,
+                    applyFade = applyFade,
+                    onResult = onDone
+                )
+            },
+            onDismiss = { trackToTrim = null }
+        )
     }
 }
 
@@ -1346,7 +1375,8 @@ private fun NowPlayingSheet(
     onSetSpeed: (Float) -> Unit,
     onCycleAbLoop: () -> Unit,
     onStartSleepTimer: (Int) -> Unit,
-    onCancelSleepTimer: () -> Unit
+    onCancelSleepTimer: () -> Unit,
+    onOpenTrim: () -> Unit
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -1403,19 +1433,28 @@ private fun NowPlayingSheet(
             IconButton(onClick = onDismiss) {
                 Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Close", tint = LinerColors.Ink)
             }
-            IconButton(onClick = { showLyrics = !showLyrics }) {
-                Icon(
-                    Icons.Rounded.Lyrics,
-                    contentDescription = "Toggle lyrics",
-                    tint = if (showLyrics) LinerColors.Amber else LinerColors.InkMuted
-                )
-            }
-            IconButton(onClick = onToggleFavorite) {
-                Icon(
-                    if (track.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = "Favorite",
-                    tint = if (track.favorite) LinerColors.Amber else LinerColors.InkMuted
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { showLyrics = !showLyrics }) {
+                    Icon(
+                        Icons.Rounded.Lyrics,
+                        contentDescription = "Toggle lyrics",
+                        tint = if (showLyrics) LinerColors.Amber else LinerColors.InkMuted
+                    )
+                }
+                IconButton(onClick = onOpenTrim) {
+                    Icon(
+                        Icons.Rounded.ContentCut,
+                        contentDescription = "Trim audio",
+                        tint = LinerColors.InkMuted
+                    )
+                }
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        if (track.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "Favorite",
+                        tint = if (track.favorite) LinerColors.Amber else LinerColors.InkMuted
+                    )
+                }
             }
         }
 
@@ -1552,7 +1591,7 @@ private fun NowPlayingSheet(
                 contentAlignment = Alignment.Center
             ) {
                 // Swipe previous / next edge cues
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = activeSwipeHint == -1,
                     enter = fadeIn(),
                     exit = fadeOut(),
@@ -1563,7 +1602,7 @@ private fun NowPlayingSheet(
                         Text("Prev", color = LinerColors.Amber, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = activeSwipeHint == 1,
                     enter = fadeIn(),
                     exit = fadeOut(),
@@ -1591,7 +1630,7 @@ private fun NowPlayingSheet(
                 )
 
                 // Floating vertical volume HUD pill
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = showVolumeHud,
                     enter = fadeIn(),
                     exit = fadeOut(),
@@ -1970,4 +2009,413 @@ private fun CreatePlaylistDialog(onDismiss: () -> Unit, onCreate: (String, Strin
             }
         }
     )
+}
+
+@Composable
+private fun TrimAudioDialog(
+    track: TrackEntity,
+    playback: PlaybackUiState,
+    onPreviewStart: (Long) -> Unit,
+    onPreviewStop: () -> Unit,
+    onSaveTrim: (Long, Long, String, Boolean, (Result<String>) -> Unit) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val totalMs = remember(track.id, track.durationMs, playback.durationMs) {
+        val candidate = if (playback.currentTrack?.id == track.id && playback.durationMs > 0L) {
+            playback.durationMs
+        } else {
+            track.durationMs
+        }
+        candidate.coerceAtLeast(1_000L)
+    }
+    var startMs by remember(track.id) { mutableStateOf(0L) }
+    var endMs by remember(track.id, totalMs) {
+        mutableStateOf(minOf(totalMs, 30_000L).coerceAtLeast(minOf(totalMs, 500L)))
+    }
+    var clipTitle by remember(track.id) { mutableStateOf("${track.title} (Trim)") }
+    var applyFade by remember(track.id) { mutableStateOf(true) }
+    var isPreviewing by remember(track.id) { mutableStateOf(false) }
+    var isSaving by remember(track.id) { mutableStateOf(false) }
+    var statusMessage by remember(track.id) { mutableStateOf<String?>(null) }
+    var isError by remember(track.id) { mutableStateOf(false) }
+    var previewJob by remember { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
+
+    val minGapMs = 500L
+    val clipDurationMs = (endMs - startMs).coerceAtLeast(0L)
+
+    fun stopPreview() {
+        previewJob?.cancel()
+        previewJob = null
+        if (isPreviewing) {
+            isPreviewing = false
+            onPreviewStop()
+        }
+    }
+
+    DisposableEffect(track.id) {
+        onDispose {
+            previewJob?.cancel()
+            previewJob = null
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            if (!isSaving) {
+                stopPreview()
+                onDismiss()
+            }
+        },
+        containerColor = LinerColors.SurfaceElevated,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.ContentCut,
+                    contentDescription = null,
+                    tint = LinerColors.Amber,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text("Trim audio", color = LinerColors.Ink, fontFamily = FontFamily.Serif)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = track.title,
+                    color = LinerColors.InkMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                OutlinedTextField(
+                    value = clipTitle,
+                    onValueChange = { clipTitle = it },
+                    label = { Text("Clip name") },
+                    singleLine = true,
+                    enabled = !isSaving,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = LinerColors.Amber,
+                        unfocusedBorderColor = LinerColors.Hairline,
+                        focusedLabelColor = LinerColors.Amber,
+                        unfocusedLabelColor = LinerColors.InkMuted,
+                        focusedTextColor = LinerColors.Ink,
+                        unfocusedTextColor = LinerColors.Ink,
+                        cursorColor = LinerColors.Amber
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Range bar with draggable Start / End handles
+                StudioTrimRangeBar(
+                    totalMs = totalMs,
+                    startMs = startMs,
+                    endMs = endMs,
+                    enabled = !isSaving,
+                    onChangeStart = { next ->
+                        stopPreview()
+                        startMs = next.coerceIn(0L, (endMs - minGapMs).coerceAtLeast(0L))
+                    },
+                    onChangeEnd = { next ->
+                        stopPreview()
+                        endMs = next.coerceIn((startMs + minGapMs).coerceAtMost(totalMs), totalMs)
+                    }
+                )
+
+                // Readouts
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Start ${formatTrimMs(startMs)}", color = LinerColors.InkMuted, fontSize = 11.sp)
+                    Text(
+                        "Clip ${formatTrimMs(clipDurationMs)}",
+                        color = LinerColors.Amber,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text("End ${formatTrimMs(endMs)}", color = LinerColors.InkMuted, fontSize = 11.sp)
+                }
+
+                // Precision nudge controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(
+                            enabled = !isSaving,
+                            onClick = {
+                                stopPreview()
+                                startMs = (startMs - 1_000L).coerceAtLeast(0L)
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) { Text("-1s", color = LinerColors.InkMuted, fontSize = 11.sp) }
+                        TextButton(
+                            enabled = !isSaving,
+                            onClick = {
+                                stopPreview()
+                                startMs = (startMs + 1_000L).coerceAtMost((endMs - minGapMs).coerceAtLeast(0L))
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) { Text("+1s", color = LinerColors.InkMuted, fontSize = 11.sp) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(
+                            enabled = !isSaving,
+                            onClick = {
+                                stopPreview()
+                                endMs = (endMs - 1_000L).coerceAtLeast((startMs + minGapMs).coerceAtMost(totalMs))
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) { Text("-1s", color = LinerColors.InkMuted, fontSize = 11.sp) }
+                        TextButton(
+                            enabled = !isSaving,
+                            onClick = {
+                                stopPreview()
+                                endMs = (endMs + 1_000L).coerceAtMost(totalMs)
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) { Text("+1s", color = LinerColors.InkMuted, fontSize = 11.sp) }
+                    }
+                }
+
+                // Fade toggle
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !isSaving) { applyFade = !applyFade },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = applyFade,
+                        onCheckedChange = { if (!isSaving) applyFade = it },
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = LinerColors.Amber,
+                            uncheckedColor = LinerColors.InkMuted,
+                            checkmarkColor = LinerColors.OnAmber
+                        )
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Smooth fade in / out (0.5s)", color = LinerColors.Ink, fontSize = 13.sp)
+                }
+
+                // Preview toggle
+                OutlinedButton(
+                    enabled = !isSaving && clipDurationMs >= minGapMs,
+                    onClick = {
+                        if (isPreviewing) {
+                            stopPreview()
+                        } else {
+                            statusMessage = null
+                            isError = false
+                            isPreviewing = true
+                            onPreviewStart(startMs)
+                            val speed = playback.playbackSpeed.coerceAtLeast(0.5f)
+                            val waitMs = ((endMs - startMs) / speed).toLong().coerceAtLeast(300L)
+                            previewJob?.cancel()
+                            previewJob = scope.launch {
+                                delay(waitMs)
+                                isPreviewing = false
+                                onPreviewStop()
+                            }
+                        }
+                    },
+                    border = BorderStroke(1.dp, LinerColors.Hairline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        if (isPreviewing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = LinerColors.Amber,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (isPreviewing) "Stop preview" else "Preview selection",
+                        color = LinerColors.Ink
+                    )
+                }
+
+                if (statusMessage != null) {
+                    Text(
+                        text = statusMessage ?: "",
+                        color = if (isError) LinerColors.Ink else LinerColors.Amber,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !isSaving,
+                onClick = {
+                    stopPreview()
+                    onDismiss()
+                }
+            ) {
+                Text("Cancel", color = LinerColors.InkMuted)
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !isSaving && clipDurationMs >= minGapMs,
+                onClick = {
+                    stopPreview()
+                    isSaving = true
+                    statusMessage = "Trimming audio..."
+                    isError = false
+                    onSaveTrim(startMs, endMs, clipTitle.trim(), applyFade) { result ->
+                        isSaving = false
+                        result.fold(
+                            onSuccess = { msg ->
+                                statusMessage = msg
+                                isError = false
+                                scope.launch {
+                                    delay(900L)
+                                    onDismiss()
+                                }
+                            },
+                            onFailure = { err ->
+                                statusMessage = err.message ?: "Failed to trim audio."
+                                isError = true
+                            }
+                        )
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = LinerColors.Amber,
+                    contentColor = LinerColors.OnAmber
+                )
+            ) {
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = LinerColors.OnAmber
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(if (isSaving) "Saving..." else "Save clip")
+            }
+        }
+    )
+}
+
+@Composable
+private fun StudioTrimRangeBar(
+    totalMs: Long,
+    startMs: Long,
+    endMs: Long,
+    enabled: Boolean,
+    onChangeStart: (Long) -> Unit,
+    onChangeEnd: (Long) -> Unit
+) {
+    val safeTotal = totalMs.coerceAtLeast(1L)
+    var barWidthPx by remember { mutableStateOf(1f) }
+    var activeHandle by remember { mutableStateOf(0) } // 1 = start, 2 = end
+    val density = LocalDensity.current
+    val currentStartMs by rememberUpdatedState(startMs)
+    val currentEndMs by rememberUpdatedState(endMs)
+    val currentOnChangeStart by rememberUpdatedState(onChangeStart)
+    val currentOnChangeEnd by rememberUpdatedState(onChangeEnd)
+    val startFrac = (startMs.toFloat() / safeTotal.toFloat()).coerceIn(0f, 1f)
+    val endFrac = (endMs.toFloat() / safeTotal.toFloat()).coerceIn(startFrac, 1f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .onSizeChanged { barWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .pointerInput(safeTotal, enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset ->
+                    val ratio = (offset.x / barWidthPx).coerceIn(0f, 1f)
+                    val targetMs = (ratio * safeTotal).toLong()
+                    val distStart = abs(targetMs - currentStartMs)
+                    val distEnd = abs(targetMs - currentEndMs)
+                    if (distStart <= distEnd) currentOnChangeStart(targetMs) else currentOnChangeEnd(targetMs)
+                }
+            }
+            .pointerInput(safeTotal, enabled) {
+                if (!enabled) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        val ratio = (offset.x / barWidthPx).coerceIn(0f, 1f)
+                        val targetMs = (ratio * safeTotal).toLong()
+                        activeHandle = if (abs(targetMs - currentStartMs) <= abs(targetMs - currentEndMs)) 1 else 2
+                    },
+                    onDragEnd = { activeHandle = 0 },
+                    onDragCancel = { activeHandle = 0 },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val ratio = (change.position.x / barWidthPx).coerceIn(0f, 1f)
+                        val targetMs = (ratio * safeTotal).toLong()
+                        if (activeHandle == 1) {
+                            currentOnChangeStart(targetMs)
+                        } else if (activeHandle == 2) {
+                            currentOnChangeEnd(targetMs)
+                        }
+                    }
+                )
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        // Base track
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(LinerColors.Hairline)
+        )
+        // Selected range fill
+        val barWidthDp = with(density) { barWidthPx.toDp() }
+        Box(
+            modifier = Modifier
+                .padding(start = barWidthDp * startFrac)
+                .width((barWidthDp * (endFrac - startFrac)).coerceAtLeast(4.dp))
+                .height(10.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(LinerColors.Amber.copy(alpha = 0.72f))
+        )
+        // Start handle
+        val handleW = with(density) { 10.dp.toPx() }
+        val startOffset = (barWidthPx * startFrac - handleW / 2f).coerceIn(0f, (barWidthPx - handleW).coerceAtLeast(0f))
+        Box(
+            modifier = Modifier
+                .graphicsLayer { translationX = startOffset }
+                .width(10.dp)
+                .height(26.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(LinerColors.Amber)
+                .border(1.dp, LinerColors.OnAmber.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
+        )
+        // End handle
+        val endOffset = (barWidthPx * endFrac - handleW / 2f).coerceIn(0f, (barWidthPx - handleW).coerceAtLeast(0f))
+        Box(
+            modifier = Modifier
+                .graphicsLayer { translationX = endOffset }
+                .width(10.dp)
+                .height(26.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(LinerColors.Amber)
+                .border(1.dp, LinerColors.OnAmber.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
+        )
+    }
+}
+
+private fun formatTrimMs(ms: Long): String {
+    val safe = ms.coerceAtLeast(0L)
+    val totalSec = safe / 1000L
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    val tenths = (safe % 1000L) / 100L
+    val secStr = secs.toString().padStart(2, '0')
+    return "$mins:$secStr.$tenths"
 }

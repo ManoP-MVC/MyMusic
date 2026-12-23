@@ -14,6 +14,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.liner.music.LinerApplication
+import com.liner.music.audio.AudioTrimmer
 import com.liner.music.data.AlbumSummary
 import com.liner.music.data.ArtistSummary
 import com.liner.music.data.LyricEntity
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class LibraryTab { SONGS, ALBUMS, ARTISTS, FAVORITES, MOST_PLAYED, RECENT, PLAYLISTS }
 
@@ -533,6 +535,51 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val entity = activeLyricsEntity.value ?: return
         viewModelScope.launch(Dispatchers.IO) {
             dao.updateLyricsOffset(entity.trackId, entity.offsetMs + deltaMs)
+        }
+    }
+
+    fun playFrom(positionMs: Long) {
+        val c = controller ?: return
+        val clamped = positionMs.coerceAtLeast(0L)
+        c.seekTo(clamped)
+        if (!c.isPlaying) c.play()
+        _playback.value = _playback.value.copy(positionMs = clamped, isPlaying = true)
+    }
+
+    fun pausePlayback() {
+        val c = controller ?: return
+        if (c.isPlaying) c.pause()
+        _playback.value = _playback.value.copy(isPlaying = false)
+    }
+
+    fun trimTrack(
+        track: TrackEntity,
+        startMs: Long,
+        endMs: Long,
+        outputTitle: String,
+        applyFade: Boolean,
+        onResult: (Result<String>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = AudioTrimmer.trimTrack(
+                context = getApplication(),
+                track = track,
+                startMs = startMs,
+                endMs = endMs,
+                outputTitle = outputTitle,
+                applyFade = applyFade
+            )
+            withContext(Dispatchers.Main) {
+                result.fold(
+                    onSuccess = {
+                        scanLibrary()
+                        onResult(Result.success("Saved to Music/MyMusic Trims"))
+                    },
+                    onFailure = { err ->
+                        onResult(Result.failure(err))
+                    }
+                )
+            }
         }
     }
 

@@ -7,6 +7,7 @@ import {
   Play,
   Repeat,
   Repeat1,
+  Scissors,
   Shuffle,
   SkipBack,
   SkipForward,
@@ -40,6 +41,7 @@ interface FocusPlayerProps {
   onCycleRepeat: () => void;
   onToggleFavorite: (trackId: string) => void;
   onSaveLyrics: (trackId: string, rawLyrics: string, offsetMs?: number) => void;
+  onOpenTrim: () => void;
 }
 
 const SKIP_THRESHOLD_PX = 64;
@@ -66,6 +68,7 @@ export function FocusPlayer({
   onCycleRepeat,
   onToggleFavorite,
   onSaveLyrics,
+  onOpenTrim,
 }: FocusPlayerProps) {
   const [showMobileLyrics, setShowMobileLyrics] = useState(false);
   const [dragOffsetX, setDragOffsetX] = useState(0);
@@ -237,18 +240,29 @@ export function FocusPlayer({
           {track.year ? ` · ${track.year}` : ''}
         </div>
 
-        <button
-          type="button"
-          onClick={() => onToggleFavorite(track.id)}
-          className={`p-2 rounded-full transition-colors ${
-            track.favorite
-              ? 'text-[#E5A93C] hover:bg-[#E5A93C]/10'
-              : 'text-[#9A9994] hover:text-[#F2F0EB] hover:bg-white/[0.06]'
-          }`}
-          aria-label={track.favorite ? 'Remove from favorites' : 'Add to favorites'}
-        >
-          <Heart className="w-5 h-5" fill={track.favorite ? 'currentColor' : 'none'} />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onOpenTrim}
+            className="p-2 rounded-full text-[#9A9994] hover:text-[#E5A93C] hover:bg-white/[0.06] transition-colors"
+            aria-label="Trim audio"
+            title="Trim audio"
+          >
+            <Scissors className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onToggleFavorite(track.id)}
+            className={`p-2 rounded-full transition-colors ${
+              track.favorite
+                ? 'text-[#E5A93C] hover:bg-[#E5A93C]/10'
+                : 'text-[#9A9994] hover:text-[#F2F0EB] hover:bg-white/[0.06]'
+            }`}
+            aria-label={track.favorite ? 'Remove from favorites' : 'Add to favorites'}
+          >
+            <Heart className="w-5 h-5" fill={track.favorite ? 'currentColor' : 'none'} />
+          </button>
+        </div>
       </div>
 
       {/* Main Split Stage */}
