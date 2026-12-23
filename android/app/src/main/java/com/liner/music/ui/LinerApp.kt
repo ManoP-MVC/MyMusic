@@ -1,7 +1,10 @@
 package com.liner.music.ui
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.media.AudioManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -197,6 +200,28 @@ fun LinerApp(
     LaunchedEffect(searchActive) {
         if (searchActive) {
             runCatching { searchFocusRequester.requestFocus() }
+        }
+    }
+
+    // Intercept system navigation Back button so sub-screens, search, and tabs navigate back
+    // and pressing Back on the root Songs tab minimizes to background instead of killing the app.
+    BackHandler(enabled = true) {
+        when {
+            trackToTrim != null -> trackToTrim = null
+            showQueueSheet -> showQueueSheet = false
+            trackForPlaylistPicker != null -> trackForPlaylistPicker = null
+            showThemePicker -> showThemePicker = false
+            showCreatePlaylist -> showCreatePlaylist = false
+            showNowPlaying -> showNowPlaying = false
+            searchActive -> {
+                searchActive = false
+                viewModel.setSearchQuery("")
+            }
+            selectedTab == LibraryTab.ALBUMS && selectedAlbum != null -> viewModel.openAlbum(null)
+            selectedTab == LibraryTab.ARTISTS && selectedArtist != null -> viewModel.openArtist(null)
+            selectedTab == LibraryTab.PLAYLISTS && activePlaylistId != null -> viewModel.openPlaylist(null)
+            selectedTab != LibraryTab.SONGS -> viewModel.selectTab(LibraryTab.SONGS)
+            else -> context.findActivity()?.moveTaskToBack(true)
         }
     }
 
@@ -1426,6 +1451,10 @@ private fun NowPlayingSheet(
 
     var showLyrics by remember { mutableStateOf(false) }
     var speedMenuOpen by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = showLyrics) {
+        showLyrics = false
+    }
     var sleepMenuOpen by remember { mutableStateOf(false) }
     var volumeActive by remember { mutableStateOf(false) }
     var volumePercent by remember {
@@ -2734,4 +2763,10 @@ private fun PlayingQueueSheet(
             }
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
