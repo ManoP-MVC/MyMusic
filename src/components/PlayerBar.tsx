@@ -171,7 +171,7 @@ export function PlayerBar({
 
       {/* Center: Transport + Seek */}
       <div className="flex flex-col items-center justify-center gap-1.5 flex-1 max-w-[560px] min-w-0">
-        <div className="flex items-center gap-2 sm:gap-3.5">
+        <div className="flex items-center gap-1.5 sm:gap-3.5">
           <button
             type="button"
             onClick={onToggleShuffle}
@@ -217,6 +217,18 @@ export function PlayerBar({
             aria-label="Next track"
           >
             <SkipForward className="w-4 h-4 sm:w-[18px] sm:h-[18px]" fill="currentColor" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenQueue}
+            className={`sm:hidden p-1.5 rounded-full transition-colors ${
+              isQueueView ? 'text-[#E5A93C]' : 'text-[#8E8D88] hover:text-[#F2F0EB]'
+            }`}
+            aria-label="View playing queue"
+            title="Playing queue"
+          >
+            <ListMusic className="w-4 h-4" />
           </button>
 
           <button

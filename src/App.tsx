@@ -230,7 +230,50 @@ export default function App() {
         setCoverUrls(nextCoverUrls);
         setTracks(loadedTracks);
         setPlaylists(loadedPlaylists);
-        setQueue(loadedTracks.map((t) => t.id));
+
+        // Restore persisted queue, last played song, and timestamp across restarts
+        const byId = new Map(loadedTracks.map((t) => [t.id, t]));
+        let savedQueue: string[] = [];
+        let savedTrackId: string | null = null;
+        let savedTime = 0;
+        try {
+          const raw = window.localStorage.getItem('mymusic_playback_state_v1');
+          if (raw) {
+            const parsed = JSON.parse(raw) as {
+              queue?: string[];
+              currentTrackId?: string | null;
+              currentTime?: number;
+            };
+            if (Array.isArray(parsed.queue)) {
+              savedQueue = parsed.queue.filter((id) => typeof id === 'string' && byId.has(id));
+            }
+            if (typeof parsed.currentTrackId === 'string' && byId.has(parsed.currentTrackId)) {
+              savedTrackId = parsed.currentTrackId;
+            }
+            if (typeof parsed.currentTime === 'number' && Number.isFinite(parsed.currentTime)) {
+              savedTime = Math.max(0, parsed.currentTime);
+            }
+          }
+        } catch {
+          // Ignore malformed localStorage state
+        }
+
+        const recentFallback = [...loadedTracks]
+          .filter((t) => (t.lastPlayedAt ?? 0) > 0)
+          .sort((a, b) => (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0))[0];
+
+        const restoredQueue = savedQueue.length > 0 ? savedQueue : loadedTracks.map((t) => t.id);
+        const restoredTrackId =
+          savedTrackId ?? recentFallback?.id ?? restoredQueue[0] ?? loadedTracks[0]?.id ?? null;
+
+        setQueue(restoredQueue);
+        setCurrentTrackId(restoredTrackId);
+        if (restoredTrackId && savedTrackId === restoredTrackId) {
+          const meta = byId.get(restoredTrackId);
+          const safeTime = meta ? Math.min(savedTime, meta.duration || savedTime) : savedTime;
+          setCurrentTime(safeTime);
+          if (meta?.duration) setDuration(meta.duration);
+        }
       } catch {
         showToast('Could not read local browser storage.');
       } finally {
@@ -241,6 +284,23 @@ export default function App() {
       active = false;
     };
   }, [showToast]);
+
+  // Persist current playing queue, last played song, and timestamp across restarts
+  useEffect(() => {
+    if (isLoadingLibrary) return;
+    try {
+      window.localStorage.setItem(
+        'mymusic_playback_state_v1',
+        JSON.stringify({
+          queue: queue.slice(0, 500),
+          currentTrackId,
+          currentTime: Math.max(0, Math.floor(currentTime)),
+        })
+      );
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [currentTrackId, currentTime, isLoadingLibrary, queue]);
 
   // Initialize Web Audio API EQ + Analyser graph on first play
   const ensureAudioGraph = useCallback(() => {
@@ -468,10 +528,15 @@ export default function App() {
         await audioEl.play();
         setIsPlaying(true);
       } catch {
+        const resumeAt = currentTime > 0 ? currentTime : 0;
         await loadAndPlayTrack(currentTrackId, true);
+        if (resumeAt > 0 && audioRef.current) {
+          audioRef.current.currentTime = resumeAt;
+          setCurrentTime(resumeAt);
+        }
       }
     }
-  }, [currentTrackId, ensureAudioGraph, isPlaying, loadAndPlayTrack, queue, tracks]);
+  }, [currentTime, currentTrackId, ensureAudioGraph, isPlaying, loadAndPlayTrack, queue, tracks]);
 
   const handleSeek = useCallback((time: number) => {
     const audioEl = audioRef.current;
@@ -2456,6 +2521,10 @@ export default function App() {
         <FocusPlayer
           track={currentTrack}
           coverUrl={currentCoverUrl}
+          queueTracks={queue
+            .map((id) => tracks.find((t) => t.id === id))
+            .filter((t): t is Track => Boolean(t))}
+          coverUrls={coverUrls}
           isPlaying={isPlaying}
           currentTime={currentTime}
           duration={duration}
@@ -2479,6 +2548,13 @@ export default function App() {
           onToggleFavorite={handleToggleFavorite}
           onSaveLyrics={handleSaveLyrics}
           onOpenTrim={() => setTrimmingTrack(currentTrack)}
+          onPlayQueueTrack={(trackId) => loadAndPlayTrack(trackId, true)}
+          onRemoveFromQueue={(trackId) =>
+            setQueue((prev) => prev.filter((id) => id !== trackId))
+          }
+          onClearUpcomingQueue={() => {
+            if (currentTrackId) setQueue([currentTrackId]);
+          }}
         />
       )}
 
