@@ -1,0 +1,1469 @@
+package com.liner.music.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Sort
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.Player
+import coil3.compose.AsyncImage
+import com.liner.music.data.AlbumSummary
+import com.liner.music.data.ArtistSummary
+import com.liner.music.data.PlaylistWithCount
+import com.liner.music.data.TrackEntity
+import com.liner.music.lyrics.LrcParser
+import com.liner.music.ui.theme.LinerColors
+
+@Composable
+fun LinerApp(
+    viewModel: PlayerViewModel,
+    hasAudioPermission: Boolean,
+    onRequestPermission: () -> Unit,
+    onImportLyricsClick: () -> Unit
+) {
+    val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val tracks by viewModel.filteredTracks.collectAsStateWithLifecycle()
+    val albums by viewModel.filteredAlbums.collectAsStateWithLifecycle()
+    val selectedAlbum by viewModel.selectedAlbum.collectAsStateWithLifecycle()
+    val activeAlbumTracks by viewModel.activeAlbumTracks.collectAsStateWithLifecycle()
+    val artists by viewModel.filteredArtists.collectAsStateWithLifecycle()
+    val selectedArtist by viewModel.selectedArtist.collectAsStateWithLifecycle()
+    val activeArtistTracks by viewModel.activeArtistTracks.collectAsStateWithLifecycle()
+    val mostPlayed by viewModel.mostPlayed.collectAsStateWithLifecycle()
+    val songSort by viewModel.songSort.collectAsStateWithLifecycle()
+    val songSortAscending by viewModel.songSortAscending.collectAsStateWithLifecycle()
+    val albumSort by viewModel.albumSort.collectAsStateWithLifecycle()
+    val albumSortAscending by viewModel.albumSortAscending.collectAsStateWithLifecycle()
+    val favorites by viewModel.favorites.collectAsStateWithLifecycle()
+    val recentTracks by viewModel.recentTracks.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val activePlaylistId by viewModel.activePlaylistId.collectAsStateWithLifecycle()
+    val activePlaylistTracks by viewModel.activePlaylistTracks.collectAsStateWithLifecycle()
+    val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
+    val playback by viewModel.playback.collectAsStateWithLifecycle()
+    val parsedLyrics by viewModel.parsedLyrics.collectAsStateWithLifecycle()
+    val lyricEntity by viewModel.activeLyricsEntity.collectAsStateWithLifecycle()
+
+    var showNowPlaying by remember { mutableStateOf(false) }
+    var showCreatePlaylist by remember { mutableStateOf(false) }
+    var trackForPlaylistPicker by remember { mutableStateOf<TrackEntity?>(null) }
+
+    Scaffold(
+        containerColor = LinerColors.Canvas,
+        topBar = {
+            Column(modifier = Modifier.background(LinerColors.Surface)) {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = LinerColors.Surface,
+                        titleContentColor = LinerColors.Ink
+                    ),
+                    title = {
+                        Text(
+                            text = "MyMusic",
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    },
+                    actions = {
+                        if (selectedTab == LibraryTab.PLAYLISTS && activePlaylistId == null) {
+                            IconButton(onClick = { showCreatePlaylist = true }) {
+                                Icon(Icons.Rounded.Add, contentDescription = "New playlist", tint = LinerColors.Amber)
+                            }
+                        }
+                        IconButton(onClick = { if (hasAudioPermission) viewModel.scanLibrary() else onRequestPermission() }) {
+                            Icon(
+                                Icons.Rounded.Refresh,
+                                contentDescription = "Rescan library",
+                                tint = if (isScanning) LinerColors.Amber else LinerColors.InkMuted
+                            )
+                        }
+                    }
+                )
+
+                if (isScanning) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(2.dp),
+                        color = LinerColors.Amber,
+                        trackColor = LinerColors.Hairline
+                    )
+                }
+
+                ScrollableTabRow(
+                    selectedTabIndex = selectedTab.ordinal,
+                    edgePadding = 12.dp,
+                    containerColor = LinerColors.Surface,
+                    contentColor = LinerColors.Ink,
+                    indicator = { positions ->
+                        Box(
+                            Modifier
+                                .tabIndicatorOffset(positions[selectedTab.ordinal])
+                                .height(2.dp)
+                                .background(LinerColors.Amber)
+                        )
+                    },
+                    divider = { HorizontalDivider(color = LinerColors.Hairline) }
+                ) {
+                    val labels = listOf("Songs", "Albums", "Artists", "Favorites", "Most Played", "Recent", "Playlists")
+                    LibraryTab.entries.forEachIndexed { idx, tab ->
+                        Tab(
+                            selected = selectedTab == tab,
+                            onClick = { viewModel.selectTab(tab) },
+                            text = {
+                                Text(
+                                    text = labels[idx],
+                                    maxLines = 1,
+                                    color = if (selectedTab == tab) LinerColors.Ink else LinerColors.InkMuted,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selectedTab == tab) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        },
+        bottomBar = {
+            playback.currentTrack?.let { current ->
+                MiniPlayerBar(
+                    track = current,
+                    isPlaying = playback.isPlaying,
+                    positionMs = playback.positionMs,
+                    durationMs = playback.durationMs,
+                    onClick = { showNowPlaying = true },
+                    onTogglePlay = viewModel::togglePlayPause,
+                    onNext = viewModel::skipNext
+                )
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            if (!hasAudioPermission) {
+                EmptyPermissionState(onRequestPermission = onRequestPermission)
+            } else {
+                when (selectedTab) {
+                    LibraryTab.SONGS -> {
+                        Column(Modifier.fillMaxSize()) {
+                            SearchAndSortBar(
+                                query = searchQuery,
+                                onQueryChange = viewModel::setSearchQuery,
+                                placeholder = "Search songs, albums, artists",
+                                sortLabel = songSort.label,
+                                ascending = songSortAscending,
+                                sortOptions = SongSortOption.entries.map { it.label },
+                                onSelectSort = { idx -> viewModel.setSongSort(SongSortOption.entries[idx]) },
+                                onToggleDirection = viewModel::toggleSongSortDirection
+                            )
+
+                            // Cross-search matching albums right inside Songs search
+                            if (searchQuery.isNotBlank() && albums.isNotEmpty()) {
+                                Text(
+                                    text = "Matching albums",
+                                    color = LinerColors.InkMuted,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                                )
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    items(albums, key = { "${it.album}-${it.artist}" }) { alb ->
+                                        Column(
+                                            modifier = Modifier
+                                                .width(120.dp)
+                                                .clickable {
+                                                    viewModel.selectTab(LibraryTab.ALBUMS)
+                                                    viewModel.openAlbum(alb)
+                                                }
+                                        ) {
+                                            TrackCover(
+                                                uri = alb.albumArtUri,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .aspectRatio(1f)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                            )
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(
+                                                text = alb.album,
+                                                color = LinerColors.Ink,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = alb.artist,
+                                                color = LinerColors.InkMuted,
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                                HorizontalDivider(color = LinerColors.Hairline, modifier = Modifier.padding(vertical = 6.dp))
+                            }
+
+                            TrackLazyList(
+                                tracks = tracks,
+                                currentTrackId = playback.currentTrack?.id,
+                                emptyMessage = if (isScanning) "Scanning device audio..." else "No matching songs found.",
+                                onTrackClick = { idx -> viewModel.playTracks(tracks, idx) },
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onAddToPlaylist = { trackForPlaylistPicker = it }
+                            )
+                        }
+                    }
+
+                    LibraryTab.ALBUMS -> {
+                        val openAlbum = selectedAlbum
+                        if (openAlbum == null) {
+                            Column(Modifier.fillMaxSize()) {
+                                SearchAndSortBar(
+                                    query = searchQuery,
+                                    onQueryChange = viewModel::setSearchQuery,
+                                    placeholder = "Search albums or artists",
+                                    sortLabel = albumSort.label,
+                                    ascending = albumSortAscending,
+                                    sortOptions = AlbumSortOption.entries.map { it.label },
+                                    onSelectSort = { idx -> viewModel.setAlbumSort(AlbumSortOption.entries[idx]) },
+                                    onToggleDirection = viewModel::toggleAlbumSortDirection
+                                )
+                                AlbumsGrid(
+                                    albums = albums,
+                                    emptyMessage = if (isScanning) "Scanning albums..." else "No matching albums found.",
+                                    onAlbumClick = viewModel::openAlbum
+                                )
+                            }
+                        } else {
+                            AlbumDetailView(
+                                albumName = openAlbum.album,
+                                artistName = openAlbum.artist,
+                                tracks = activeAlbumTracks,
+                                currentTrackId = playback.currentTrack?.id,
+                                onBack = { viewModel.openAlbum(null) },
+                                onPlayAll = { viewModel.playTracks(activeAlbumTracks, 0) },
+                                onShuffle = { viewModel.playTracksShuffled(activeAlbumTracks) },
+                                onTrackClick = { idx -> viewModel.playTracks(activeAlbumTracks, idx) },
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onAddToPlaylist = { trackForPlaylistPicker = it }
+                            )
+                        }
+                    }
+
+                    LibraryTab.ARTISTS -> {
+                        val openArtist = selectedArtist
+                        if (openArtist == null) {
+                            Column(Modifier.fillMaxSize()) {
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = viewModel::setSearchQuery,
+                                    placeholder = { Text("Search artists", color = LinerColors.InkSubtle, fontSize = 13.sp) },
+                                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = LinerColors.InkMuted) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                ArtistsGrid(
+                                    artists = artists,
+                                    emptyMessage = if (isScanning) "Scanning artists..." else "No matching artists found.",
+                                    onArtistClick = { viewModel.openArtist(it.artist) }
+                                )
+                            }
+                        } else {
+                            ArtistDetailView(
+                                artistName = openArtist,
+                                tracks = activeArtistTracks,
+                                currentTrackId = playback.currentTrack?.id,
+                                onBack = { viewModel.openArtist(null) },
+                                onPlayAll = { viewModel.playTracks(activeArtistTracks, 0) },
+                                onShuffle = { viewModel.playTracksShuffled(activeArtistTracks) },
+                                onTrackClick = { idx -> viewModel.playTracks(activeArtistTracks, idx) },
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onAddToPlaylist = { trackForPlaylistPicker = it }
+                            )
+                        }
+                    }
+
+                    LibraryTab.FAVORITES -> TrackLazyList(
+                        tracks = favorites,
+                        currentTrackId = playback.currentTrack?.id,
+                        emptyMessage = "No favorite tracks yet.",
+                        onTrackClick = { idx -> viewModel.playTracks(favorites, idx) },
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onAddToPlaylist = { trackForPlaylistPicker = it }
+                    )
+
+                    LibraryTab.MOST_PLAYED -> TrackLazyList(
+                        tracks = mostPlayed,
+                        currentTrackId = playback.currentTrack?.id,
+                        emptyMessage = "Listen to songs to rank your most played tracks.",
+                        onTrackClick = { idx -> viewModel.playTracks(mostPlayed, idx) },
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onAddToPlaylist = { trackForPlaylistPicker = it }
+                    )
+
+                    LibraryTab.RECENT -> TrackLazyList(
+                        tracks = recentTracks,
+                        currentTrackId = playback.currentTrack?.id,
+                        emptyMessage = "Play a track to see your listening history.",
+                        onTrackClick = { idx -> viewModel.playTracks(recentTracks, idx) },
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onAddToPlaylist = { trackForPlaylistPicker = it }
+                    )
+
+                    LibraryTab.PLAYLISTS -> {
+                        val openId = activePlaylistId
+                        if (openId == null) {
+                            PlaylistsList(
+                                playlists = playlists,
+                                onOpen = viewModel::openPlaylist,
+                                onDelete = viewModel::deletePlaylist,
+                                onCreateClick = { showCreatePlaylist = true }
+                            )
+                        } else {
+                            val meta = playlists.firstOrNull { it.id == openId }
+                            Column(Modifier.fillMaxSize()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    TextButton(onClick = { viewModel.openPlaylist(null) }) {
+                                        Text("All playlists", color = LinerColors.Amber)
+                                    }
+                                    Text(
+                                        text = meta?.name ?: "Playlist",
+                                        color = LinerColors.Ink,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${activePlaylistTracks.size} tracks",
+                                        color = LinerColors.InkMuted,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                HorizontalDivider(color = LinerColors.Hairline)
+                                TrackLazyList(
+                                    tracks = activePlaylistTracks,
+                                    currentTrackId = playback.currentTrack?.id,
+                                    emptyMessage = "Use the + icon on any song to add it here.",
+                                    onTrackClick = { idx -> viewModel.playTracks(activePlaylistTracks, idx) },
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onAddToPlaylist = { trackForPlaylistPicker = it },
+                                    onRemoveFromPlaylist = { trackId ->
+                                        viewModel.removeTrackFromPlaylist(openId, trackId)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreatePlaylist) {
+        CreatePlaylistDialog(
+            onDismiss = { showCreatePlaylist = false },
+            onCreate = { name, desc ->
+                viewModel.createPlaylist(name, desc)
+                showCreatePlaylist = false
+            }
+        )
+    }
+
+    trackForPlaylistPicker?.let { track ->
+        AlertDialog(
+            onDismissRequest = { trackForPlaylistPicker = null },
+            containerColor = LinerColors.SurfaceElevated,
+            title = { Text("Add to playlist", color = LinerColors.Ink) },
+            text = {
+                if (playlists.isEmpty()) {
+                    Text("Create a playlist first in the Playlists tab.", color = LinerColors.InkMuted)
+                } else {
+                    Column {
+                        playlists.forEach { pl ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        viewModel.addTrackToPlaylist(pl.id, track.id)
+                                        trackForPlaylistPicker = null
+                                    }
+                                    .padding(vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(pl.name, color = LinerColors.Ink)
+                                Text("${pl.trackCount}", color = LinerColors.InkMuted, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { trackForPlaylistPicker = null }) {
+                    Text("Close", color = LinerColors.Amber)
+                }
+            }
+        )
+    }
+
+    val activeTrack = playback.currentTrack
+    if (showNowPlaying && activeTrack != null) {
+        ModalBottomSheet(
+            onDismissRequest = { showNowPlaying = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = LinerColors.Canvas,
+            dragHandle = null
+        ) {
+            NowPlayingSheet(
+                track = activeTrack,
+                playback = playback,
+                parsedLyrics = parsedLyrics,
+                offsetMs = (lyricEntity?.offsetMs ?: 0L) + parsedLyrics.fileOffsetMs,
+                onDismiss = { showNowPlaying = false },
+                onTogglePlay = viewModel::togglePlayPause,
+                onPrev = viewModel::skipPrevious,
+                onNext = viewModel::skipNext,
+                onSeek = viewModel::seekTo,
+                onToggleShuffle = viewModel::toggleShuffle,
+                onCycleRepeat = viewModel::cycleRepeatMode,
+                onToggleFavorite = { viewModel.toggleFavorite(activeTrack.id) },
+                onImportLyrics = onImportLyricsClick,
+                onNudgeOffset = viewModel::nudgeLyricsOffset,
+                onSetSpeed = viewModel::setPlaybackSpeed,
+                onCycleAbLoop = viewModel::cycleAbLoop,
+                onStartSleepTimer = viewModel::startSleepTimerMinutes,
+                onCancelSleepTimer = viewModel::cancelSleepTimer
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchAndSortBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    sortLabel: String,
+    ascending: Boolean,
+    sortOptions: List<String>,
+    onSelectSort: (Int) -> Unit,
+    onToggleDirection: () -> Unit
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = { Text(placeholder, color = LinerColors.InkSubtle, fontSize = 13.sp) },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = LinerColors.InkMuted) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp)
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box {
+                TextButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Rounded.Sort, contentDescription = null, tint = LinerColors.InkMuted, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Sort: $sortLabel", color = LinerColors.InkMuted, fontSize = 12.sp)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    sortOptions.forEachIndexed { idx, label ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = label,
+                                    color = if (label == sortLabel) LinerColors.Amber else LinerColors.Ink
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onSelectSort(idx)
+                            }
+                        )
+                    }
+                }
+            }
+            IconButton(onClick = onToggleDirection, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    imageVector = if (ascending) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
+                    contentDescription = "Toggle sort order",
+                    tint = LinerColors.InkMuted,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumsGrid(
+    albums: List<AlbumSummary>,
+    emptyMessage: String,
+    onAlbumClick: (AlbumSummary) -> Unit
+) {
+    if (albums.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+            Text(emptyMessage, color = LinerColors.InkMuted, fontSize = 14.sp)
+        }
+        return
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp, top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        items(albums, key = { "${it.album}-${it.artist}" }) { alb ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onAlbumClick(alb) }
+            ) {
+                TrackCover(
+                    uri = alb.albumArtUri,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = alb.album,
+                    color = LinerColors.Ink,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${alb.artist} · ${alb.trackCount} ${if (alb.trackCount == 1) "song" else "songs"}",
+                    color = LinerColors.InkMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumDetailView(
+    albumName: String,
+    artistName: String,
+    tracks: List<TrackEntity>,
+    currentTrackId: Long?,
+    onBack: () -> Unit,
+    onPlayAll: () -> Unit,
+    onShuffle: () -> Unit,
+    onTrackClick: (Int) -> Unit,
+    onToggleFavorite: (Long) -> Unit,
+    onAddToPlaylist: (TrackEntity) -> Unit
+) {
+    val coverUri = tracks.firstOrNull { !it.albumArtUri.isNullOrBlank() }?.albumArtUri
+    val totalMs = tracks.sumOf { it.durationMs }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to albums", tint = LinerColors.Ink)
+            }
+            Text("Albums", color = LinerColors.InkMuted, fontSize = 13.sp)
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TrackCover(uri = coverUri, modifier = Modifier.size(92.dp).clip(RoundedCornerShape(12.dp)))
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = albumName,
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 20.sp,
+                    color = LinerColors.Ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(text = artistName, color = LinerColors.InkMuted, fontSize = 13.sp)
+                Text(
+                    text = "${tracks.size} songs · ${LrcParser.formatDuration(totalMs)}",
+                    color = LinerColors.InkSubtle,
+                    fontSize = 12.sp
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = onPlayAll,
+                enabled = tracks.isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(containerColor = LinerColors.Amber, contentColor = LinerColors.OnAmber),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Play album")
+            }
+            OutlinedButton(
+                onClick = onShuffle,
+                enabled = tracks.isNotEmpty(),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = LinerColors.Ink, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Shuffle", color = LinerColors.Ink)
+            }
+        }
+
+        HorizontalDivider(color = LinerColors.Hairline)
+        TrackLazyList(
+            tracks = tracks,
+            currentTrackId = currentTrackId,
+            emptyMessage = "No songs in this album.",
+            onTrackClick = onTrackClick,
+            onToggleFavorite = onToggleFavorite,
+            onAddToPlaylist = onAddToPlaylist
+        )
+    }
+}
+
+@Composable
+private fun ArtistsGrid(
+    artists: List<ArtistSummary>,
+    emptyMessage: String,
+    onArtistClick: (ArtistSummary) -> Unit
+) {
+    if (artists.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+            Text(emptyMessage, color = LinerColors.InkMuted, fontSize = 14.sp)
+        }
+        return
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp, top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        items(artists, key = { it.artist }) { artist ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onArtistClick(artist) },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.82f)
+                        .aspectRatio(1f)
+                        .clip(CircleShape)
+                        .background(LinerColors.SurfaceElevated),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Person, contentDescription = null, tint = LinerColors.InkSubtle, modifier = Modifier.size(36.dp))
+                    if (!artist.albumArtUri.isNullOrBlank()) {
+                        AsyncImage(
+                            model = artist.albumArtUri,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = artist.artist,
+                    color = LinerColors.Ink,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${artist.albumCount} ${if (artist.albumCount == 1) "album" else "albums"} · ${artist.trackCount} ${if (artist.trackCount == 1) "song" else "songs"}",
+                    color = LinerColors.InkMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistDetailView(
+    artistName: String,
+    tracks: List<TrackEntity>,
+    currentTrackId: Long?,
+    onBack: () -> Unit,
+    onPlayAll: () -> Unit,
+    onShuffle: () -> Unit,
+    onTrackClick: (Int) -> Unit,
+    onToggleFavorite: (Long) -> Unit,
+    onAddToPlaylist: (TrackEntity) -> Unit
+) {
+    val coverUri = tracks.firstOrNull { !it.albumArtUri.isNullOrBlank() }?.albumArtUri
+    val albumCount = tracks.map { it.album }.distinct().size
+    val totalPlays = tracks.sumOf { it.playCount }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to artists", tint = LinerColors.Ink)
+            }
+            Text("Artists", color = LinerColors.InkMuted, fontSize = 13.sp)
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TrackCover(uri = coverUri, modifier = Modifier.size(84.dp).clip(CircleShape))
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = artistName,
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 22.sp,
+                    color = LinerColors.Ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "$albumCount ${if (albumCount == 1) "album" else "albums"} · ${tracks.size} songs · $totalPlays plays",
+                    color = LinerColors.InkMuted,
+                    fontSize = 12.sp
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = onPlayAll,
+                enabled = tracks.isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(containerColor = LinerColors.Amber, contentColor = LinerColors.OnAmber),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Play all")
+            }
+            OutlinedButton(
+                onClick = onShuffle,
+                enabled = tracks.isNotEmpty(),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = LinerColors.Ink, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Shuffle", color = LinerColors.Ink)
+            }
+        }
+
+        HorizontalDivider(color = LinerColors.Hairline)
+        TrackLazyList(
+            tracks = tracks,
+            currentTrackId = currentTrackId,
+            emptyMessage = "No songs for this artist.",
+            onTrackClick = onTrackClick,
+            onToggleFavorite = onToggleFavorite,
+            onAddToPlaylist = onAddToPlaylist
+        )
+    }
+}
+
+@Composable
+private fun TrackLazyList(
+    tracks: List<TrackEntity>,
+    currentTrackId: Long?,
+    emptyMessage: String,
+    onTrackClick: (Int) -> Unit,
+    onToggleFavorite: (Long) -> Unit,
+    onAddToPlaylist: (TrackEntity) -> Unit,
+    onRemoveFromPlaylist: ((Long) -> Unit)? = null
+) {
+    if (tracks.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+            Text(emptyMessage, color = LinerColors.InkMuted, fontSize = 14.sp)
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 96.dp)
+    ) {
+        itemsIndexed(
+            items = tracks,
+            key = { _, item -> item.id }
+        ) { index, track ->
+            val isCurrent = track.id == currentTrackId
+            var menuOpen by remember { mutableStateOf(false) }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (isCurrent) LinerColors.Amber.copy(alpha = 0.08f) else LinerColors.Canvas)
+                    .clickable { onTrackClick(index) }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TrackCover(uri = track.albumArtUri, modifier = Modifier.size(48.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track.title,
+                        color = if (isCurrent) LinerColors.Amber else LinerColors.Ink,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${track.artist} · ${LrcParser.formatDuration(track.durationMs)}",
+                        color = LinerColors.InkMuted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = { onToggleFavorite(track.id) }) {
+                    Icon(
+                        imageVector = if (track.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "Favorite",
+                        tint = if (track.favorite) LinerColors.Amber else LinerColors.InkSubtle,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(
+                            Icons.Rounded.PlaylistAdd,
+                            contentDescription = "Playlist actions",
+                            tint = LinerColors.InkMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Add to playlist") },
+                            onClick = {
+                                menuOpen = false
+                                onAddToPlaylist(track)
+                            }
+                        )
+                        if (onRemoveFromPlaylist != null) {
+                            DropdownMenuItem(
+                                text = { Text("Remove from playlist") },
+                                onClick = {
+                                    menuOpen = false
+                                    onRemoveFromPlaylist(track.id)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = LinerColors.Hairline, modifier = Modifier.padding(start = 76.dp))
+        }
+    }
+}
+
+@Composable
+private fun PlaylistsList(
+    playlists: List<PlaylistWithCount>,
+    onOpen: (Long) -> Unit,
+    onDelete: (Long) -> Unit,
+    onCreateClick: () -> Unit
+) {
+    if (playlists.isEmpty()) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(32.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("No playlists yet", color = LinerColors.Ink, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(6.dp))
+            Text("Group your local tracks for any mood or session.", color = LinerColors.InkMuted, fontSize = 13.sp)
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = onCreateClick,
+                colors = ButtonDefaults.buttonColors(containerColor = LinerColors.Amber, contentColor = LinerColors.OnAmber)
+            ) {
+                Text("Create playlist")
+            }
+        }
+        return
+    }
+
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+        itemsIndexed(playlists, key = { _, p -> p.id }) { _, pl ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(LinerColors.Surface)
+                    .clickable { onOpen(pl.id) }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(pl.name, color = LinerColors.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    Text(
+                        text = "${pl.trackCount} ${if (pl.trackCount == 1) "track" else "tracks"}",
+                        color = LinerColors.InkMuted,
+                        fontSize = 12.sp
+                    )
+                }
+                IconButton(onClick = { onDelete(pl.id) }) {
+                    Icon(Icons.Rounded.Delete, contentDescription = "Delete playlist", tint = LinerColors.InkSubtle)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerBar(
+    track: TrackEntity,
+    isPlaying: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    onClick: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit
+) {
+    val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(LinerColors.Surface)
+            .clickable(onClick = onClick)
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(LinerColors.Hairline)) {
+            Box(modifier = Modifier.fillMaxWidth(progress).height(2.dp).background(LinerColors.Amber))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TrackCover(uri = track.albumArtUri, modifier = Modifier.size(44.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(track.title, color = LinerColors.Ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.artist, color = LinerColors.InkMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton(onClick = onTogglePlay) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    tint = LinerColors.Ink
+                )
+            }
+            IconButton(onClick = onNext) {
+                Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = LinerColors.InkMuted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingSheet(
+    track: TrackEntity,
+    playback: PlaybackUiState,
+    parsedLyrics: com.liner.music.lyrics.ParsedLyrics,
+    offsetMs: Long,
+    onDismiss: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onImportLyrics: () -> Unit,
+    onNudgeOffset: (Long) -> Unit,
+    onSetSpeed: (Float) -> Unit,
+    onCycleAbLoop: () -> Unit,
+    onStartSleepTimer: (Int) -> Unit,
+    onCancelSleepTimer: () -> Unit
+) {
+    var showLyrics by remember { mutableStateOf(false) }
+    var speedMenuOpen by remember { mutableStateOf(false) }
+    var sleepMenuOpen by remember { mutableStateOf(false) }
+    val activeLyricIdx by remember(parsedLyrics, playback.positionMs, offsetMs) {
+        derivedStateOf {
+            if (!parsedLyrics.isSynced) -1
+            else LrcParser.findActiveIndex(parsedLyrics.lines, playback.positionMs, offsetMs)
+        }
+    }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(activeLyricIdx, showLyrics) {
+        if (showLyrics && activeLyricIdx >= 0) {
+            listState.animateScrollToItem((activeLyricIdx - 2).coerceAtLeast(0))
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Close", tint = LinerColors.Ink)
+            }
+            IconButton(onClick = { showLyrics = !showLyrics }) {
+                Icon(
+                    Icons.Rounded.Lyrics,
+                    contentDescription = "Toggle lyrics",
+                    tint = if (showLyrics) LinerColors.Amber else LinerColors.InkMuted
+                )
+            }
+            IconButton(onClick = onToggleFavorite) {
+                Icon(
+                    if (track.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = "Favorite",
+                    tint = if (track.favorite) LinerColors.Amber else LinerColors.InkMuted
+                )
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        if (showLyrics) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Lyrics", color = LinerColors.Ink, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (parsedLyrics.isSynced) {
+                        TextButton(onClick = { onNudgeOffset(-500L) }) { Text("-0.5s", color = LinerColors.InkMuted, fontSize = 12.sp) }
+                        TextButton(onClick = { onNudgeOffset(500L) }) { Text("+0.5s", color = LinerColors.InkMuted, fontSize = 12.sp) }
+                    }
+                    IconButton(onClick = onImportLyrics) {
+                        Icon(Icons.Rounded.UploadFile, contentDescription = "Import .lrc", tint = LinerColors.Amber)
+                    }
+                }
+            }
+            if (parsedLyrics.lines.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("No lyrics attached. Tap the upload icon to load a .lrc file.", color = LinerColors.InkMuted, fontSize = 13.sp)
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(vertical = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    itemsIndexed(parsedLyrics.lines) { idx, line ->
+                        val active = idx == activeLyricIdx
+                        Text(
+                            text = line.text.ifEmpty { "♪" },
+                            fontFamily = FontFamily.Serif,
+                            fontSize = if (active) 22.sp else 18.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (active) LinerColors.Ink else LinerColors.InkMuted,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = line.timeMs != null) {
+                                    line.timeMs?.let { onSeek((it + offsetMs).coerceAtLeast(0L)) }
+                                }
+                                .padding(vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+        } else {
+            Spacer(Modifier.weight(1f))
+            TrackCover(
+                uri = track.albumArtUri,
+                modifier = Modifier.size(268.dp).clip(RoundedCornerShape(16.dp))
+            )
+            Spacer(Modifier.weight(1f))
+        }
+
+        Column(Modifier.fillMaxWidth()) {
+            Text(
+                text = track.title,
+                fontFamily = FontFamily.Serif,
+                fontSize = 24.sp,
+                color = LinerColors.Ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${track.artist} · ${track.album}",
+                color = LinerColors.InkMuted,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(16.dp))
+
+            val maxMs = playback.durationMs.coerceAtLeast(1L)
+            Slider(
+                value = playback.positionMs.coerceIn(0L, maxMs).toFloat(),
+                onValueChange = { onSeek(it.toLong()) },
+                valueRange = 0f..maxMs.toFloat(),
+                colors = SliderDefaults.colors(
+                    thumbColor = LinerColors.Amber,
+                    activeTrackColor = LinerColors.Amber,
+                    inactiveTrackColor = LinerColors.Hairline
+                )
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(LrcParser.formatDuration(playback.positionMs), color = LinerColors.InkMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                Text(LrcParser.formatDuration(playback.durationMs), color = LinerColors.InkMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onToggleShuffle) {
+                    Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle", tint = if (playback.shuffleEnabled) LinerColors.Amber else LinerColors.InkMuted)
+                }
+                IconButton(onClick = onPrev) {
+                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = LinerColors.Ink, modifier = Modifier.size(32.dp))
+                }
+                IconButton(
+                    onClick = onTogglePlay,
+                    modifier = Modifier.size(64.dp).clip(CircleShape).background(LinerColors.Amber)
+                ) {
+                    Icon(
+                        if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (playback.isPlaying) "Pause" else "Play",
+                        tint = LinerColors.OnAmber,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+                IconButton(onClick = onNext) {
+                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = LinerColors.Ink, modifier = Modifier.size(32.dp))
+                }
+                IconButton(onClick = onCycleRepeat) {
+                    val icon = if (playback.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat
+                    Icon(
+                        icon,
+                        contentDescription = "Repeat",
+                        tint = if (playback.repeatMode != Player.REPEAT_MODE_OFF) LinerColors.Amber else LinerColors.InkMuted
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Playback Speed
+                Box {
+                    TextButton(onClick = { speedMenuOpen = true }) {
+                        Icon(
+                            Icons.Rounded.Speed,
+                            contentDescription = "Playback speed",
+                            tint = if (playback.playbackSpeed != 1.0f) LinerColors.Amber else LinerColors.InkMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        val speedLabel = if (playback.playbackSpeed == 1.0f) "1×" else "${playback.playbackSpeed}×"
+                        Text(
+                            text = speedLabel,
+                            color = if (playback.playbackSpeed != 1.0f) LinerColors.Amber else LinerColors.InkMuted,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    DropdownMenu(expanded = speedMenuOpen, onDismissRequest = { speedMenuOpen = false }) {
+                        listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "${speed}×",
+                                        color = if (playback.playbackSpeed == speed) LinerColors.Amber else LinerColors.Ink
+                                    )
+                                },
+                                onClick = {
+                                    speedMenuOpen = false
+                                    onSetSpeed(speed)
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // A-B Loop Repeater
+                val loopStart = playback.loopStartMs
+                val loopEnd = playback.loopEndMs
+                val loopActive = loopStart != null
+                val loopLabel = when {
+                    loopStart != null && loopEnd != null -> "A–B · ${LrcParser.formatDuration(loopStart)}"
+                    loopStart != null -> "A: ${LrcParser.formatDuration(loopStart)}"
+                    else -> "A–B"
+                }
+                TextButton(onClick = onCycleAbLoop) {
+                    Text(
+                        text = loopLabel,
+                        color = if (loopActive) LinerColors.Amber else LinerColors.InkMuted,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = if (loopActive) FontWeight.SemiBold else FontWeight.Normal
+                    )
+                }
+
+                // Sleep Timer
+                Box {
+                    val remaining = playback.sleepRemainingSec
+                    TextButton(onClick = { sleepMenuOpen = true }) {
+                        Icon(
+                            Icons.Rounded.Bedtime,
+                            contentDescription = "Sleep timer",
+                            tint = if (remaining != null) LinerColors.Amber else LinerColors.InkMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        val sleepLabel = if (remaining != null) {
+                            "${remaining / 60}:${(remaining % 60).toString().padStart(2, '0')}"
+                        } else {
+                            "Sleep"
+                        }
+                        Text(
+                            text = sleepLabel,
+                            color = if (remaining != null) LinerColors.Amber else LinerColors.InkMuted,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    DropdownMenu(expanded = sleepMenuOpen, onDismissRequest = { sleepMenuOpen = false }) {
+                        if (remaining != null) {
+                            DropdownMenuItem(
+                                text = { Text("Turn off timer", color = LinerColors.Amber) },
+                                onClick = {
+                                    sleepMenuOpen = false
+                                    onCancelSleepTimer()
+                                }
+                            )
+                        }
+                        listOf(15, 30, 45, 60).forEach { mins ->
+                            DropdownMenuItem(
+                                text = { Text("$mins minutes", color = LinerColors.Ink) },
+                                onClick = {
+                                    sleepMenuOpen = false
+                                    onStartSleepTimer(mins)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun TrackCover(uri: String?, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(LinerColors.SurfaceElevated),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = LinerColors.InkSubtle)
+        if (!uri.isNullOrBlank()) {
+            AsyncImage(
+                model = uri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyPermissionState(onRequestPermission: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("Access your local audio", color = LinerColors.Ink, fontFamily = FontFamily.Serif, fontSize = 24.sp)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Allow access once so MyMusic automatically scans your songs and albums on every launch.",
+            color = LinerColors.InkMuted,
+            fontSize = 14.sp
+        )
+        Spacer(Modifier.height(20.dp))
+        Button(
+            onClick = onRequestPermission,
+            colors = ButtonDefaults.buttonColors(containerColor = LinerColors.Amber, contentColor = LinerColors.OnAmber)
+        ) {
+            Text("Grant audio permission")
+        }
+    }
+}
+
+@Composable
+private fun CreatePlaylistDialog(onDismiss: () -> Unit, onCreate: (String, String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = LinerColors.SurfaceElevated,
+        title = { Text("New playlist", color = LinerColors.Ink) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
+                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description") })
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = LinerColors.InkMuted) } },
+        confirmButton = {
+            Button(
+                enabled = name.isNotBlank(),
+                onClick = { onCreate(name, description) },
+                colors = ButtonDefaults.buttonColors(containerColor = LinerColors.Amber, contentColor = LinerColors.OnAmber)
+            ) {
+                Text("Create")
+            }
+        }
+    )
+}

@@ -1,0 +1,169 @@
+workflows:
+  mymusic-android-debug:
+    name: MyMusic Android APK (Debug)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      java: 17
+      vars:
+        GRADLE_VERSION: "8.10.2"
+        ANDROID_COMPILE_SDK: "35"
+        ANDROID_BUILD_TOOLS: "35.0.0"
+    cache:
+      cache_paths:
+        - ~/.gradle/caches
+        - ~/.gradle/wrapper
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+    scripts:
+      - name: Configure Android SDK and local.properties
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+
+          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
+          echo "Using Android SDK at: $SDK_DIR"
+          echo "sdk.dir=$SDK_DIR" > android/local.properties
+
+          SDKMANAGER=""
+          if command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          elif [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+            if [ ! -d "$SDK_DIR/platforms/android-${ANDROID_COMPILE_SDK}" ] || \
+               [ ! -d "$SDK_DIR/build-tools/${ANDROID_BUILD_TOOLS}" ]; then
+              "$SDKMANAGER" \
+                "platforms;android-${ANDROID_COMPILE_SDK}" \
+                "build-tools;${ANDROID_BUILD_TOOLS}"
+            fi
+          fi
+      - name: Ensure Gradle wrapper or pinned Gradle distribution
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+
+          if [ -f "android/gradlew" ]; then
+            chmod +x android/gradlew
+            echo "GRADLE_BIN=./gradlew" >> "$CM_ENV"
+          else
+            GRADLE_HOME="/tmp/gradle-${GRADLE_VERSION}"
+            if [ ! -x "${GRADLE_HOME}/bin/gradle" ]; then
+              echo "Downloading Gradle ${GRADLE_VERSION}..."
+              curl -sSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o /tmp/gradle.zip
+              unzip -q -o /tmp/gradle.zip -d /tmp
+              rm -f /tmp/gradle.zip
+            fi
+            chmod +x "${GRADLE_HOME}/bin/gradle"
+            echo "GRADLE_BIN=${GRADLE_HOME}/bin/gradle" >> "$CM_ENV"
+          fi
+      - name: Build Debug APK
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+
+          cd android
+          "$GRADLE_BIN" :app:assembleDebug --no-daemon --stacktrace
+    artifacts:
+      - android/app/build/outputs/apk/debug/*.apk
+    publishing:
+      email:
+        recipients:
+          - manoanand16017@gmail.com
+        notify:
+          success: true
+          failure: true
+
+  mymusic-android-release:
+    name: MyMusic Android APK (Release)
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      java: 17
+      # To produce a signed release APK directly installable on devices:
+      # 1. Upload your keystore in Codemagic > Team settings > Code signing identities > Android keystores
+      # 2. Uncomment the two lines below with your keystore reference name:
+      # android_signing:
+      #   - mymusic_keystore
+      vars:
+        GRADLE_VERSION: "8.10.2"
+        ANDROID_COMPILE_SDK: "35"
+        ANDROID_BUILD_TOOLS: "35.0.0"
+    cache:
+      cache_paths:
+        - ~/.gradle/caches
+        - ~/.gradle/wrapper
+    scripts:
+      - name: Configure Android SDK and local.properties
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+
+          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
+          echo "Using Android SDK at: $SDK_DIR"
+          echo "sdk.dir=$SDK_DIR" > android/local.properties
+
+          SDKMANAGER=""
+          if command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          elif [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+            if [ ! -d "$SDK_DIR/platforms/android-${ANDROID_COMPILE_SDK}" ] || \
+               [ ! -d "$SDK_DIR/build-tools/${ANDROID_BUILD_TOOLS}" ]; then
+              "$SDKMANAGER" \
+                "platforms;android-${ANDROID_COMPILE_SDK}" \
+                "build-tools;${ANDROID_BUILD_TOOLS}"
+            fi
+          fi
+      - name: Ensure Gradle wrapper or pinned Gradle distribution
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+
+          if [ -f "android/gradlew" ]; then
+            chmod +x android/gradlew
+            echo "GRADLE_BIN=./gradlew" >> "$CM_ENV"
+          else
+            GRADLE_HOME="/tmp/gradle-${GRADLE_VERSION}"
+            if [ ! -x "${GRADLE_HOME}/bin/gradle" ]; then
+              echo "Downloading Gradle ${GRADLE_VERSION}..."
+              curl -sSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o /tmp/gradle.zip
+              unzip -q -o /tmp/gradle.zip -d /tmp
+              rm -f /tmp/gradle.zip
+            fi
+            chmod +x "${GRADLE_HOME}/bin/gradle"
+            echo "GRADLE_BIN=${GRADLE_HOME}/bin/gradle" >> "$CM_ENV"
+          fi
+      - name: Build Release APK
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+
+          if [ -z "${CM_KEYSTORE_PATH:-}" ]; then
+            echo "Notice: CM_KEYSTORE_PATH is not set; building an unsigned release APK."
+          fi
+
+          cd android
+          "$GRADLE_BIN" :app:assembleRelease --no-daemon --stacktrace
+    artifacts:
+      - android/app/build/outputs/apk/release/*.apk
+      - android/app/build/outputs/mapping/release/mapping.txt
+    publishing:
+      email:
+        recipients:
+          - manoanand16017@gmail.com
+        notify:
+          success: true
+          failure: true

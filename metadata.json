@@ -1,0 +1,6 @@
+{
+  "name": "Liner",
+  "description": "A private local audio player with playlists, ID3 tag reading, synced LRC lyrics, and a 5-band equalizer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
