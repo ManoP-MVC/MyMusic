@@ -19,9 +19,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +46,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -66,6 +68,7 @@ import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
@@ -121,6 +124,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -139,6 +143,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import coil3.compose.AsyncImage
@@ -153,6 +158,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 @Composable
@@ -177,6 +183,7 @@ fun LinerApp(
     val songSortAscending by viewModel.songSortAscending.collectAsStateWithLifecycle()
     val albumSort by viewModel.albumSort.collectAsStateWithLifecycle()
     val albumSortAscending by viewModel.albumSortAscending.collectAsStateWithLifecycle()
+    val albumGridColumns by viewModel.albumGridColumns.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val recentTracks by viewModel.recentTracks.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
@@ -497,10 +504,13 @@ fun LinerApp(
                                     ascending = albumSortAscending,
                                     sortOptions = AlbumSortOption.entries.map { it.label },
                                     onSelectSort = { idx -> viewModel.setAlbumSort(AlbumSortOption.entries[idx]) },
-                                    onToggleDirection = viewModel::toggleAlbumSortDirection
+                                    onToggleDirection = viewModel::toggleAlbumSortDirection,
+                                    gridColumns = albumGridColumns,
+                                    onSelectGridColumns = viewModel::setAlbumGridColumns
                                 )
                                 AlbumsGrid(
                                     albums = albums,
+                                    columns = albumGridColumns,
                                     emptyMessage = if (isScanning) "Scanning albums..." else "No matching albums found.",
                                     onAlbumClick = viewModel::openAlbum
                                 )
@@ -724,7 +734,8 @@ fun LinerApp(
                 onStartSleepTimer = viewModel::startSleepTimerMinutes,
                 onCancelSleepTimer = viewModel::cancelSleepTimer,
                 onOpenTrim = { trackToTrim = activeTrack },
-                onOpenQueue = { showQueueSheet = true }
+                onOpenQueue = { showQueueSheet = true },
+                onPlayQueueIndex = viewModel::playQueueIndex
             )
         }
     }
@@ -775,9 +786,12 @@ private fun CountAndSortHeader(
     ascending: Boolean,
     sortOptions: List<String>,
     onSelectSort: (Int) -> Unit,
-    onToggleDirection: () -> Unit
+    onToggleDirection: () -> Unit,
+    gridColumns: Int? = null,
+    onSelectGridColumns: ((Int) -> Unit)? = null
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    var gridMenuOpen by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
@@ -793,6 +807,52 @@ private fun CountAndSortHeader(
             fontFamily = FontFamily.SansSerif
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (gridColumns != null && onSelectGridColumns != null) {
+                Box {
+                    IconButton(
+                        onClick = { gridMenuOpen = true },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.GridView,
+                            contentDescription = "Album grid size",
+                            tint = LinerColors.InkMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    DropdownMenu(expanded = gridMenuOpen, onDismissRequest = { gridMenuOpen = false }) {
+                        listOf(2 to "1 × 2 Grid", 3 to "1 × 3 Grid", 4 to "1 × 4 Grid").forEach { (cols, label) ->
+                            val selected = gridColumns == cols
+                            DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = if (selected) LinerColors.Amber else LinerColors.Ink,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                        if (selected) {
+                                            Icon(
+                                                Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = LinerColors.Amber,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                },
+                                onClick = {
+                                    gridMenuOpen = false
+                                    onSelectGridColumns(cols)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
             Box {
                 TextButton(
                     onClick = { menuOpen = true },
@@ -920,6 +980,7 @@ private fun ThemePickerDialog(
 @Composable
 private fun AlbumsGrid(
     albums: List<AlbumSummary>,
+    columns: Int,
     emptyMessage: String,
     onAlbumClick: (AlbumSummary) -> Unit
 ) {
@@ -930,12 +991,40 @@ private fun AlbumsGrid(
         return
     }
 
+    val safeCols = columns.coerceIn(2, 4)
+    val hGap = when (safeCols) {
+        4 -> 8.dp
+        3 -> 10.dp
+        else -> 14.dp
+    }
+    val vGap = when (safeCols) {
+        4 -> 12.dp
+        3 -> 14.dp
+        else -> 16.dp
+    }
+    val padH = if (safeCols >= 4) 10.dp else 14.dp
+    val corner = when (safeCols) {
+        4 -> 8.dp
+        3 -> 10.dp
+        else -> 12.dp
+    }
+    val titleSize = when (safeCols) {
+        4 -> 11.sp
+        3 -> 12.sp
+        else -> 14.sp
+    }
+    val subtitleSize = when (safeCols) {
+        4 -> 9.sp
+        3 -> 10.sp
+        else -> 12.sp
+    }
+
     LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
+        columns = GridCells.Fixed(safeCols),
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp, top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(start = padH, end = padH, bottom = 96.dp, top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(hGap),
+        verticalArrangement = Arrangement.spacedBy(vGap)
     ) {
         items(albums, key = { "${it.album}-${it.artist}" }) { alb ->
             Column(
@@ -948,21 +1037,25 @@ private fun AlbumsGrid(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(corner))
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(if (safeCols >= 4) 4.dp else 7.dp))
                 Text(
                     text = alb.album,
                     color = LinerColors.Ink,
-                    fontSize = 14.sp,
+                    fontSize = titleSize,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${alb.artist} · ${alb.trackCount} ${if (alb.trackCount == 1) "song" else "songs"}",
+                    text = if (safeCols >= 4) {
+                        "${alb.trackCount} ${if (alb.trackCount == 1) "song" else "songs"}"
+                    } else {
+                        "${alb.artist} · ${alb.trackCount} ${if (alb.trackCount == 1) "song" else "songs"}"
+                    },
                     color = LinerColors.InkMuted,
-                    fontSize = 12.sp,
+                    fontSize = subtitleSize,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1437,7 +1530,8 @@ private fun NowPlayingSheet(
     onStartSleepTimer: (Int) -> Unit,
     onCancelSleepTimer: () -> Unit,
     onOpenTrim: () -> Unit,
-    onOpenQueue: () -> Unit
+    onOpenQueue: () -> Unit,
+    onPlayQueueIndex: (Int) -> Unit
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -1460,40 +1554,64 @@ private fun NowPlayingSheet(
     var volumePercent by remember {
         mutableStateOf((audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) * 100f / maxVolume).roundToInt())
     }
-    var lastNonZeroVolume by remember { mutableStateOf(volumePercent.coerceAtLeast(25)) }
     var hideVolumeJob by remember { mutableStateOf<Job?>(null) }
-    val dragOffsetX = remember { Animatable(0f) }
-    var activeSwipeHint by remember { mutableStateOf(0) } // -1 = prev, 1 = next, 0 = none
-    var slideDirection by remember { mutableStateOf(1) } // 1 = next (slide from right), -1 = prev (slide from left)
-    var stageWidthPx by remember { mutableStateOf(900f) }
-    var isTransitioning by remember { mutableStateOf(false) }
+    var slideDirection by remember { mutableStateOf(1) } // 1 = next, -1 = prev
 
-    fun applyVolumeRatio(rawRatio: Float) {
-        val ratio = rawRatio.coerceIn(0f, 1f)
-        val step = (ratio * maxVolume).roundToInt().coerceIn(0, maxVolume)
-        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0)
-        val pct = (ratio * 100f).roundToInt()
-        volumePercent = pct
-        if (pct > 0) lastNonZeroVolume = pct
-        volumeActive = true
-        hideVolumeJob?.cancel()
-        hideVolumeJob = scope.launch {
-            delay(1_150L)
-            volumeActive = false
+    // Muzio-style album art pager backed by the live queue
+    val pagerTracks = remember(playback.queue, track) {
+        if (playback.queue.isNotEmpty()) playback.queue else listOf(track)
+    }
+    val safeCurrentIndex = remember(playback.currentQueueIndex, pagerTracks, track.id) {
+        if (playback.currentQueueIndex in pagerTracks.indices) playback.currentQueueIndex
+        else pagerTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+    }
+    val pagerState = rememberPagerState(
+        initialPage = safeCurrentIndex,
+        pageCount = { pagerTracks.size }
+    )
+    var lastObservedIndex by remember { mutableStateOf(safeCurrentIndex) }
+
+    val currentSafeIndex by rememberUpdatedState(safeCurrentIndex)
+    val currentPagerTracks by rememberUpdatedState(pagerTracks)
+    val currentOnPlayQueueIndex by rememberUpdatedState(onPlayQueueIndex)
+
+    // Sync external track changes (Next/Prev buttons, auto-advance, queue click) -> pager
+    LaunchedEffect(safeCurrentIndex, pagerTracks.size) {
+        if (safeCurrentIndex != lastObservedIndex) {
+            slideDirection = if (safeCurrentIndex >= lastObservedIndex) 1 else -1
+            lastObservedIndex = safeCurrentIndex
+        }
+        if (pagerTracks.isNotEmpty() && pagerState.currentPage != safeCurrentIndex && !pagerState.isScrollInProgress) {
+            val distance = abs(pagerState.currentPage - safeCurrentIndex)
+            if (distance <= 2) {
+                pagerState.animateScrollToPage(
+                    page = safeCurrentIndex,
+                    animationSpec = tween(durationMillis = 320)
+                )
+            } else {
+                pagerState.scrollToPage(safeCurrentIndex)
+            }
         }
     }
 
+    // Sync user swipe gestures on the pager -> ViewModel playback
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { settled ->
+                if (settled in currentPagerTracks.indices && settled != currentSafeIndex) {
+                    slideDirection = if (settled > currentSafeIndex) 1 else -1
+                    currentOnPlayQueueIndex(settled)
+                }
+            }
+    }
+
     fun triggerSkip(direction: Int) {
-        if (isTransitioning) return
         slideDirection = direction
-        isTransitioning = true
-        val exitTarget = if (direction > 0) -stageWidthPx * 0.72f else stageWidthPx * 0.72f
-        scope.launch {
-            dragOffsetX.animateTo(exitTarget, tween(durationMillis = 150))
-            if (direction > 0) onNext() else onPrev()
-            dragOffsetX.snapTo(0f)
-            activeSwipeHint = 0
-            isTransitioning = false
+        if (direction > 0) {
+            onNext()
+        } else {
+            onPrev()
         }
     }
 
@@ -1511,8 +1629,6 @@ private fun NowPlayingSheet(
         }
     }
 
-    val skipThresholdPx = with(density) { 64.dp.toPx() }
-    val maxDragPx = with(density) { 180.dp.toPx() }
     val fullVolumeDragPx = with(density) { 260.dp.toPx() }
 
     Column(
@@ -1612,85 +1728,46 @@ private fun NowPlayingSheet(
                 }
             }
         } else {
-            // Interactive gesture stage:
-            // - Swipe right-to-left (slide right side in) -> Next song
-            // - Swipe left-to-right (slide left side in) -> Previous song
-            // - Scroll/drag up or down -> Adjust media volume
+            // Muzio-style peeking carousel stage:
+            // - HorizontalPager shows prev/next covers peeking on both sides with smooth scale/tilt/alpha
+            // - Vertical drag anywhere on the stage adjusts media volume with a transient horizontal pill
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .onSizeChanged { stageWidthPx = it.width.toFloat().coerceAtLeast(300f) }
-                    .pointerInput(track.id, maxVolume) {
-                        var axisLocked = 0 // 0 = undecided, 1 = horizontal skip, 2 = vertical volume
+                    .pointerInput(maxVolume) {
                         var startVolRatio = 0f
                         var verticalAccum = 0f
                         var lastStep = -1
 
-                        detectDragGestures(
+                        detectVerticalDragGestures(
                             onDragStart = {
-                                axisLocked = 0
                                 verticalAccum = 0f
-                                activeSwipeHint = 0
                                 val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
                                 startVolRatio = curVol.toFloat() / maxVolume.toFloat()
                                 lastStep = curVol
                             },
-                            onDrag = { change, dragAmount ->
-                                if (axisLocked == 0) {
-                                    if (abs(dragAmount.x) > 6f || abs(dragAmount.y) > 6f) {
-                                        axisLocked = if (abs(dragAmount.x) > abs(dragAmount.y)) 1 else 2
-                                    }
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                verticalAccum -= dragAmount
+                                val newRatio = (startVolRatio + verticalAccum / fullVolumeDragPx).coerceIn(0f, 1f)
+                                val newStep = (newRatio * maxVolume).roundToInt().coerceIn(0, maxVolume)
+                                if (newStep != lastStep) {
+                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, newStep, 0)
+                                    lastStep = newStep
                                 }
-                                if (axisLocked == 1) {
-                                    change.consume()
-                                    val nextOffset = (dragOffsetX.value + dragAmount.x).coerceIn(-maxDragPx, maxDragPx)
-                                    scope.launch { dragOffsetX.snapTo(nextOffset) }
-                                    activeSwipeHint = when {
-                                        nextOffset < -skipThresholdPx * 0.45f -> 1
-                                        nextOffset > skipThresholdPx * 0.45f -> -1
-                                        else -> 0
-                                    }
-                                } else if (axisLocked == 2) {
-                                    change.consume()
-                                    verticalAccum -= dragAmount.y
-                                    val newRatio = (startVolRatio + verticalAccum / fullVolumeDragPx).coerceIn(0f, 1f)
-                                    val newStep = (newRatio * maxVolume).roundToInt().coerceIn(0, maxVolume)
-                                    if (newStep != lastStep) {
-                                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, newStep, 0)
-                                        lastStep = newStep
-                                    }
-                                    val pct = (newRatio * 100f).roundToInt()
-                                    volumePercent = pct
-                                    if (pct > 0) lastNonZeroVolume = pct
-                                    hideVolumeJob?.cancel()
-                                    volumeActive = true
-                                }
+                                volumePercent = (newRatio * 100f).roundToInt()
+                                hideVolumeJob?.cancel()
+                                volumeActive = true
                             },
                             onDragEnd = {
-                                if (axisLocked == 1) {
-                                    val dx = dragOffsetX.value
-                                    if (dx < -skipThresholdPx) {
-                                        triggerSkip(1)
-                                    } else if (dx > skipThresholdPx) {
-                                        triggerSkip(-1)
-                                    } else {
-                                        activeSwipeHint = 0
-                                        scope.launch {
-                                            dragOffsetX.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 420f))
-                                        }
-                                    }
-                                } else if (axisLocked == 2) {
-                                    hideVolumeJob?.cancel()
-                                    hideVolumeJob = scope.launch {
-                                        delay(1_150L)
-                                        volumeActive = false
-                                    }
+                                hideVolumeJob?.cancel()
+                                hideVolumeJob = scope.launch {
+                                    delay(1_150L)
+                                    volumeActive = false
                                 }
                             },
                             onDragCancel = {
-                                activeSwipeHint = 0
-                                scope.launch { dragOffsetX.animateTo(0f, spring()) }
                                 hideVolumeJob?.cancel()
                                 hideVolumeJob = scope.launch {
                                     delay(900L)
@@ -1701,83 +1778,108 @@ private fun NowPlayingSheet(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                // Swipe previous / next edge cues
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = activeSwipeHint == -1,
-                    enter = fadeIn(tween(120)),
-                    exit = fadeOut(tween(120)),
-                    modifier = Modifier.align(Alignment.CenterStart)
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = LinerColors.Amber, modifier = Modifier.size(32.dp))
-                        Text("Prev", color = LinerColors.Amber, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = activeSwipeHint == 1,
-                    enter = fadeIn(tween(120)),
-                    exit = fadeOut(tween(120)),
-                    modifier = Modifier.align(Alignment.CenterEnd)
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = LinerColors.Amber, modifier = Modifier.size(32.dp))
-                        Text("Next", color = LinerColors.Amber, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                HorizontalPager(
+                    state = pagerState,
+                    contentPadding = PaddingValues(horizontal = 36.dp),
+                    pageSpacing = 14.dp,
+                    beyondViewportPageCount = 1,
+                    modifier = Modifier.fillMaxWidth()
+                ) { page ->
+                    val item = pagerTracks.getOrNull(page) ?: return@HorizontalPager
+                    val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                        .coerceIn(-1.5f, 1.5f)
+                    val absOffset = abs(pageOffset).coerceIn(0f, 1f)
+                    val scale = lerp(1f, 0.82f, absOffset)
+                    val alpha = lerp(1f, 0.50f, absOffset)
+                    val tiltY = lerp(0f, if (pageOffset > 0f) 10f else -10f, absOffset)
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                this.alpha = alpha
+                                rotationY = tiltY
+                                cameraDistance = 12f * this.density
+                            }
+                            .clickable {
+                                if (page != safeCurrentIndex) {
+                                    scope.launch {
+                                        pagerState.animateScrollToPage(page, animationSpec = tween(280))
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        TrackCover(
+                            uri = item.albumArtUri,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(18.dp))
+                        )
                     }
                 }
 
-                // Smooth directional slide transition when song changes
-                AnimatedContent(
-                    targetState = track,
-                    contentKey = { it.id },
-                    transitionSpec = {
-                        val dir = if (slideDirection >= 0) 1 else -1
-                        (slideInHorizontally(
-                            animationSpec = tween(durationMillis = 280),
-                            initialOffsetX = { fullWidth -> dir * (fullWidth / 2) }
-                        ) + fadeIn(animationSpec = tween(durationMillis = 240))) togetherWith
-                            (slideOutHorizontally(
-                                animationSpec = tween(durationMillis = 220),
-                                targetOffsetX = { fullWidth -> -dir * (fullWidth / 2) }
-                            ) + fadeOut(animationSpec = tween(durationMillis = 180)))
-                    },
-                    label = "artwork_slide"
-                ) { currentTrack ->
-                    TrackCover(
-                        uri = currentTrack.albumArtUri,
-                        modifier = Modifier
-                            .size(268.dp)
-                            .graphicsLayer {
-                                translationX = dragOffsetX.value
-                                val progress = (abs(dragOffsetX.value) / maxDragPx).coerceIn(0f, 1f)
-                                alpha = 1f - progress * 0.35f
-                                scaleX = 1f - progress * 0.06f
-                                scaleY = 1f - progress * 0.06f
+                // Transient horizontal volume pill shown only while dragging up / down
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = volumeActive,
+                    enter = fadeIn(tween(120)),
+                    exit = fadeOut(tween(180)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 12.dp)
+                ) {
+                    Surface(
+                        color = LinerColors.SurfaceElevated.copy(alpha = 0.94f),
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, LinerColors.Hairline),
+                        shadowElevation = 6.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (volumePercent == 0) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                contentDescription = "Volume",
+                                tint = LinerColors.Amber,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(120.dp)
+                                    .height(5.dp)
+                                    .clip(CircleShape)
+                                    .background(LinerColors.Hairline)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth((volumePercent / 100f).coerceIn(0f, 1f))
+                                        .clip(CircleShape)
+                                        .background(LinerColors.Amber)
+                                )
                             }
-                            .clip(RoundedCornerShape(16.dp))
-                    )
+                            Text(
+                                text = "$volumePercent%",
+                                color = LinerColors.Ink,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
                 }
             }
 
-            // Always-horizontal interactive volume meter (also tracks vertical art drag)
-            HorizontalVolumeMeter(
-                volumePercent = volumePercent,
-                highlighted = volumeActive,
-                onChangeVolume = { ratio -> applyVolumeRatio(ratio) },
-                onToggleMute = {
-                    if (volumePercent > 0) {
-                        lastNonZeroVolume = volumePercent
-                        applyVolumeRatio(0f)
-                    } else {
-                        applyVolumeRatio(lastNonZeroVolume / 100f)
-                    }
-                }
-            )
-            Spacer(Modifier.height(6.dp))
             Text(
                 text = "Swipe art for prev / next · Drag up / down for volume",
                 color = LinerColors.InkSubtle,
                 fontSize = 11.sp,
-                modifier = Modifier.padding(bottom = 12.dp)
+                modifier = Modifier.padding(bottom = 14.dp)
             )
         }
 
@@ -2531,94 +2633,6 @@ private fun formatTrimMs(ms: Long): String {
     val tenths = (safe % 1000L) / 100L
     val secStr = secs.toString().padStart(2, '0')
     return "$mins:$secStr.$tenths"
-}
-
-@Composable
-private fun HorizontalVolumeMeter(
-    volumePercent: Int,
-    highlighted: Boolean,
-    onChangeVolume: (Float) -> Unit,
-    onToggleMute: () -> Unit
-) {
-    var barWidthPx by remember { mutableStateOf(1f) }
-    val density = LocalDensity.current
-    val currentOnChangeVolume by rememberUpdatedState(onChangeVolume)
-    val fraction = (volumePercent / 100f).coerceIn(0f, 1f)
-
-    Surface(
-        color = LinerColors.SurfaceElevated.copy(alpha = if (highlighted) 0.98f else 0.72f),
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, if (highlighted) LinerColors.Amber.copy(alpha = 0.65f) else LinerColors.Hairline),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            IconButton(onClick = onToggleMute, modifier = Modifier.size(30.dp)) {
-                Icon(
-                    imageVector = if (volumePercent == 0) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                    contentDescription = if (volumePercent == 0) "Unmute" else "Mute",
-                    tint = if (highlighted || volumePercent > 0) LinerColors.Amber else LinerColors.InkMuted,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(26.dp)
-                    .onSizeChanged { barWidthPx = it.width.toFloat().coerceAtLeast(1f) }
-                    .pointerInput(Unit) {
-                        detectTapGestures { offset ->
-                            currentOnChangeVolume((offset.x / barWidthPx).coerceIn(0f, 1f))
-                        }
-                    }
-                    .pointerInput(Unit) {
-                        detectHorizontalDragGestures { change, _ ->
-                            change.consume()
-                            currentOnChangeVolume((change.position.x / barWidthPx).coerceIn(0f, 1f))
-                        }
-                    },
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(CircleShape)
-                        .background(LinerColors.Hairline)
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(fraction)
-                        .height(5.dp)
-                        .clip(CircleShape)
-                        .background(LinerColors.Amber)
-                )
-                val thumbSizePx = with(density) { 12.dp.toPx() }
-                val offsetX = (barWidthPx * fraction - thumbSizePx / 2f).coerceIn(0f, (barWidthPx - thumbSizePx).coerceAtLeast(0f))
-                Box(
-                    modifier = Modifier
-                        .graphicsLayer { translationX = offsetX }
-                        .size(12.dp)
-                        .clip(CircleShape)
-                        .background(LinerColors.Amber)
-                )
-            }
-            Text(
-                text = "$volumePercent%",
-                color = if (highlighted) LinerColors.Ink else LinerColors.InkMuted,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier.width(34.dp)
-            )
-        }
-    }
 }
 
 @Composable

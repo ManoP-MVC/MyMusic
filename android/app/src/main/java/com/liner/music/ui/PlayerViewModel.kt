@@ -111,6 +111,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val _albumSortAscending = MutableStateFlow(true)
     val albumSortAscending: StateFlow<Boolean> = _albumSortAscending.asStateFlow()
 
+    private val _albumGridColumns = MutableStateFlow(
+        prefs.getInt(KEY_ALBUM_GRID_COLS, 2).coerceIn(2, 4)
+    )
+    val albumGridColumns: StateFlow<Int> = _albumGridColumns.asStateFlow()
+
     private val _selectedAlbum = MutableStateFlow<SelectedAlbumKey?>(null)
     val selectedAlbum: StateFlow<SelectedAlbumKey?> = _selectedAlbum.asStateFlow()
 
@@ -536,6 +541,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         _albumSortAscending.value = !_albumSortAscending.value
     }
 
+    fun setAlbumGridColumns(columns: Int) {
+        val clamped = columns.coerceIn(2, 4)
+        _albumGridColumns.value = clamped
+        prefs.edit().putInt(KEY_ALBUM_GRID_COLS, clamped).apply()
+    }
+
     fun selectTab(tab: LibraryTab) {
         _selectedTab.value = tab
         if (tab != LibraryTab.PLAYLISTS) _activePlaylistId.value = null
@@ -885,5 +896,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_SHUFFLE = "shuffle_enabled"
         private const val KEY_REPEAT = "repeat_mode"
         private const val KEY_SPEED = "playback_speed"
+        private const val KEY_ALBUM_GRID_COLS = "album_grid_columns"
     }
 }

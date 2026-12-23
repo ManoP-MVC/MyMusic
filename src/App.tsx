@@ -7,6 +7,7 @@ import {
   Flame,
   FolderPlus,
   Heart,
+  LayoutGrid,
   Library,
   ListMusic,
   Menu,
@@ -115,6 +116,22 @@ export default function App() {
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [albumSortField, setAlbumSortField] = useState<AlbumSortField>('album');
   const [albumSortDirection, setAlbumSortDirection] = useState<SortDirection>('asc');
+  const [albumGridColumns, setAlbumGridColumns] = useState<2 | 3 | 4>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem('mymusic_album_grid_cols'));
+      return saved === 3 || saved === 4 ? saved : 2;
+    } catch {
+      return 2;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('mymusic_album_grid_cols', String(albumGridColumns));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [albumGridColumns]);
 
   // Playback state
   const [queue, setQueue] = useState<string[]>([]);
@@ -2117,8 +2134,34 @@ export default function App() {
                 {(view.type === 'library' || view.type === 'favorites' || view.type === 'albums') && (
                   <div className="flex items-center justify-end gap-3">
                     {view.type === 'albums' && !view.selectedAlbum ? (
-                      <div className="flex items-center gap-2 ml-auto">
-                        <label htmlFor="album-sort-select" className="text-xs text-[#7A7974]">
+                      <div className="flex flex-wrap items-center gap-2 ml-auto">
+                        <div
+                          className="inline-flex items-center gap-0.5 p-0.5 bg-[#16161A] border border-white/[0.08] rounded-md"
+                          role="group"
+                          aria-label="Album grid size"
+                        >
+                          <LayoutGrid className="w-3.5 h-3.5 text-[#7A7974] mx-1.5" />
+                          {([2, 3, 4] as const).map((cols) => {
+                            const active = albumGridColumns === cols;
+                            return (
+                              <button
+                                key={cols}
+                                type="button"
+                                onClick={() => setAlbumGridColumns(cols)}
+                                className={`px-2 py-0.5 rounded text-[11px] font-medium tabular-nums transition-colors ${
+                                  active
+                                    ? 'bg-[#E5A93C] text-[#0D0D0F]'
+                                    : 'text-[#9A9994] hover:text-[#F2F0EB]'
+                                }`}
+                                aria-pressed={active}
+                                title={`1×${cols} album grid`}
+                              >
+                                1×{cols}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <label htmlFor="album-sort-select" className="text-xs text-[#7A7974] ml-1">
                           Sort
                         </label>
                         <select
@@ -2265,7 +2308,15 @@ export default function App() {
                       </p>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-5">
+                    <div
+                      className={`grid ${
+                        albumGridColumns === 4
+                          ? 'grid-cols-4 gap-2.5 sm:gap-3'
+                          : albumGridColumns === 3
+                            ? 'grid-cols-3 gap-3.5 sm:gap-4'
+                            : 'grid-cols-2 gap-5'
+                      }`}
+                    >
                       {visibleAlbums.map((alb) => (
                         <button
                           key={`${alb.album}-${alb.artist}`}
@@ -2276,21 +2327,32 @@ export default function App() {
                               selectedAlbum: { album: alb.album, artist: alb.artist },
                             })
                           }
-                          className="text-left group"
+                          className="text-left group min-w-0"
                         >
                           <CoverArt
                             src={alb.coverUrl}
                             alt={alb.album}
-                            className="w-full aspect-square mb-2.5 transition-transform duration-200 group-hover:scale-[1.02]"
-                            iconClassName="w-9 h-9"
-                            roundedClassName="rounded-xl"
+                            className={`w-full aspect-square transition-transform duration-200 group-hover:scale-[1.02] ${
+                              albumGridColumns === 4 ? 'mb-1.5' : albumGridColumns === 3 ? 'mb-2' : 'mb-2.5'
+                            }`}
+                            iconClassName={albumGridColumns === 4 ? 'w-6 h-6' : albumGridColumns === 3 ? 'w-7 h-7' : 'w-9 h-9'}
+                            roundedClassName={albumGridColumns === 4 ? 'rounded-lg' : albumGridColumns === 3 ? 'rounded-[10px]' : 'rounded-xl'}
                           />
-                          <p className="text-sm font-semibold text-[#F2F0EB] group-hover:text-[#E5A93C] truncate transition-colors">
+                          <p
+                            className={`font-semibold text-[#F2F0EB] group-hover:text-[#E5A93C] truncate transition-colors ${
+                              albumGridColumns === 4 ? 'text-[11px] leading-tight' : albumGridColumns === 3 ? 'text-xs leading-snug' : 'text-sm'
+                            }`}
+                          >
                             {alb.album}
                           </p>
-                          <p className="text-xs text-[#8E8D88] truncate mt-0.5 tabular-nums">
-                            {alb.artist} · {alb.trackCount}{' '}
-                            {alb.trackCount === 1 ? 'song' : 'songs'}
+                          <p
+                            className={`text-[#8E8D88] truncate mt-0.5 tabular-nums ${
+                              albumGridColumns === 4 ? 'text-[10px]' : albumGridColumns === 3 ? 'text-[11px]' : 'text-xs'
+                            }`}
+                          >
+                            {albumGridColumns === 4
+                              ? `${alb.trackCount} ${alb.trackCount === 1 ? 'song' : 'songs'}`
+                              : `${alb.artist} · ${alb.trackCount} ${alb.trackCount === 1 ? 'song' : 'songs'}`}
                           </p>
                         </button>
                       ))}

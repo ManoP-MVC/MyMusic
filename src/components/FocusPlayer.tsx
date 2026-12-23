@@ -1,7 +1,5 @@
 import {
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Heart,
   ListMusic,
   Pause,
@@ -51,8 +49,9 @@ interface FocusPlayerProps {
   onClearUpcomingQueue: () => void;
 }
 
-const SKIP_THRESHOLD_PX = 64;
-const MAX_DRAG_PX = 160;
+const SKIP_THRESHOLD_PX = 56;
+const CAROUSEL_STRIDE_PX = 256;
+const MAX_DRAG_PX = CAROUSEL_STRIDE_PX;
 const FULL_VOLUME_DRAG_PX = 240;
 
 export function FocusPlayer({
@@ -85,11 +84,9 @@ export function FocusPlayer({
   const [showMobileLyrics, setShowMobileLyrics] = useState(false);
   const [showQueueDrawer, setShowQueueDrawer] = useState(false);
   const [dragOffsetX, setDragOffsetX] = useState(0);
-  const [swipeHint, setSwipeHint] = useState<'prev' | 'next' | null>(null);
   const [slideDir, setSlideDir] = useState<'next' | 'prev'>('next');
   const [volumeActive, setVolumeActive] = useState(false);
   const [isTransitioning, setIsTransitioning] = useState(false);
-  const lastVolRef = useRef(volume > 0 ? volume : 0.8);
 
   const hudTimerRef = useRef<number | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
@@ -113,9 +110,17 @@ export function FocusPlayer({
   const pct = effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
   const volumePercent = Math.round(volume * 100);
 
-  useEffect(() => {
-    if (volume > 0) lastVolRef.current = volume;
-  }, [volume]);
+  // Derive neighboring tracks for Muzio-style 3-card peeking carousel
+  const currentIdx = queueTracks.findIndex((t) => t.id === track.id);
+  const hasCarouselNeighbors = queueTracks.length > 1 && currentIdx >= 0;
+  const prevTrack = hasCarouselNeighbors
+    ? queueTracks[(currentIdx - 1 + queueTracks.length) % queueTracks.length]
+    : null;
+  const nextTrack = hasCarouselNeighbors
+    ? queueTracks[(currentIdx + 1) % queueTracks.length]
+    : null;
+  const prevCoverUrl = prevTrack ? (coverUrls[prevTrack.id] ?? prevTrack.coverSrc) : undefined;
+  const nextCoverUrl = nextTrack ? (coverUrls[nextTrack.id] ?? nextTrack.coverSrc) : undefined;
 
   const pulseVolumeMeter = () => {
     setVolumeActive(true);
@@ -132,10 +137,14 @@ export function FocusPlayer({
 
   const triggerSkip = (dir: 'next' | 'prev') => {
     if (isTransitioning) return;
+    if (!hasCarouselNeighbors) {
+      if (dir === 'next') onNext();
+      else onPrev();
+      return;
+    }
     setSlideDir(dir);
     setIsTransitioning(true);
-    setSwipeHint(null);
-    setDragOffsetX(dir === 'next' ? -180 : 180);
+    setDragOffsetX(dir === 'next' ? -CAROUSEL_STRIDE_PX : CAROUSEL_STRIDE_PX);
 
     if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
     transitionTimerRef.current = window.setTimeout(() => {
@@ -146,7 +155,7 @@ export function FocusPlayer({
       }
       setDragOffsetX(0);
       setIsTransitioning(false);
-    }, 145);
+    }, 260);
   };
 
   const handleStageWheel = (e: WheelEvent<HTMLDivElement>) => {
@@ -159,6 +168,7 @@ export function FocusPlayer({
   };
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (isTransitioning) return;
     gestureRef.current = {
       active: true,
       pointerId: e.pointerId,
@@ -187,14 +197,7 @@ export function FocusPlayer({
 
     if (g.axis === 'x') {
       const clamped = Math.max(-MAX_DRAG_PX, Math.min(MAX_DRAG_PX, dx));
-      setDragOffsetX(clamped);
-      if (clamped < -SKIP_THRESHOLD_PX * 0.45) {
-        setSwipeHint('next');
-      } else if (clamped > SKIP_THRESHOLD_PX * 0.45) {
-        setSwipeHint('prev');
-      } else {
-        setSwipeHint(null);
-      }
+      setDragOffsetX(hasCarouselNeighbors ? clamped : clamped * 0.3);
     } else if (g.axis === 'y') {
       const next = Math.min(1, Math.max(0, Number((g.startVol - dy / FULL_VOLUME_DRAG_PX).toFixed(2))));
       onVolumeChange(next);
@@ -206,19 +209,28 @@ export function FocusPlayer({
     const g = gestureRef.current;
     if (!g.active || g.pointerId !== e.pointerId) return;
 
-    if (g.axis === 'x') {
-      const dx = e.clientX - g.startX;
+    const dx = e.clientX - g.startX;
+    const dy = e.clientY - g.startY;
+
+    if (g.axis === 'x' && hasCarouselNeighbors) {
       if (dx < -SKIP_THRESHOLD_PX) {
         triggerSkip('next');
       } else if (dx > SKIP_THRESHOLD_PX) {
         triggerSkip('prev');
       } else {
         setDragOffsetX(0);
-        setSwipeHint(null);
+      }
+    } else if (g.axis === 'none' && Math.abs(dx) < 8 && Math.abs(dy) < 8 && hasCarouselNeighbors) {
+      // Allow tapping left or right peeking cover to smoothly transition
+      const rect = e.currentTarget.getBoundingClientRect();
+      const relX = e.clientX - rect.left;
+      if (relX < rect.width * 0.16) {
+        triggerSkip('prev');
+      } else if (relX > rect.width * 0.84) {
+        triggerSkip('next');
       }
     } else {
       setDragOffsetX(0);
-      setSwipeHint(null);
     }
 
     g.active = false;
@@ -228,7 +240,29 @@ export function FocusPlayer({
     }
   };
 
-  const dragProgress = Math.min(1, Math.abs(dragOffsetX) / MAX_DRAG_PX);
+  // Continuous normalized offset [-1, 1] for smooth Muzio-style 3-card interpolation
+  const normOffset = Math.max(-1, Math.min(1, dragOffsetX / CAROUSEL_STRIDE_PX));
+  const lerp = (a: number, b: number, t: number) => a + (b - a) * Math.max(0, Math.min(1, t));
+  const getCardStyle = (slot: -1 | 0 | 1) => {
+    const relativePos = slot + normOffset; // 0 when centered, -1 left, +1 right
+    const dist = Math.min(1, Math.abs(relativePos));
+    const scale = lerp(1, 0.82, dist);
+    const opacity = lerp(1, 0.48, dist);
+    const rotateY = relativePos * -11;
+    const translateX = relativePos * CAROUSEL_STRIDE_PX;
+    const transition =
+      isTransitioning
+        ? 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease'
+        : dragOffsetX === 0
+          ? 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease'
+          : 'none';
+    return {
+      transform: `perspective(900px) translateX(${translateX}px) scale(${scale}) rotateY(${rotateY}deg)`,
+      opacity,
+      zIndex: dist < 0.5 ? 10 : 5,
+      transition,
+    };
+  };
   const enterAnimClass = slideDir === 'next' ? 'track-slide-in-right' : 'track-slide-in-left';
 
   return (
@@ -338,103 +372,79 @@ export function FocusPlayer({
             onPointerMove={handlePointerMove}
             onPointerUp={finishGesture}
             onPointerCancel={finishGesture}
-            className="relative w-full max-w-sm flex items-center justify-center select-none touch-none cursor-grab active:cursor-grabbing py-2 overflow-hidden"
+            className="relative w-full max-w-md h-64 sm:h-72 lg:h-80 flex items-center justify-center select-none touch-none cursor-grab active:cursor-grabbing overflow-hidden"
             aria-label="Swipe left or right to skip track, scroll or drag up and down to adjust volume"
           >
-            {/* Side Skip Hints */}
-            <div
-              className={`absolute left-1 z-10 flex flex-col items-center text-[#E5A93C] transition-opacity duration-150 pointer-events-none ${
-                swipeHint === 'prev' ? 'opacity-100' : 'opacity-0'
-              }`}
-            >
-              <ChevronLeft className="w-7 h-7" />
-              <span className="text-[11px] font-semibold">Prev</span>
-            </div>
-            <div
-              className={`absolute right-1 z-10 flex flex-col items-center text-[#E5A93C] transition-opacity duration-150 pointer-events-none ${
-                swipeHint === 'next' ? 'opacity-100' : 'opacity-0'
-              }`}
-            >
-              <ChevronRight className="w-7 h-7" />
-              <span className="text-[11px] font-semibold">Next</span>
-            </div>
+            {/* Previous peeking cover */}
+            {prevTrack && (
+              <div
+                key={`prev-${prevTrack.id}`}
+                style={getCardStyle(-1)}
+                className="absolute w-56 h-56 sm:w-64 sm:h-64 lg:w-72 lg:h-72 pointer-events-none will-change-transform"
+              >
+                <CoverArt
+                  src={prevCoverUrl}
+                  alt={`${prevTrack.title} cover art`}
+                  className="w-full h-full shadow-2xl shadow-black/60"
+                  iconClassName="w-14 h-14"
+                  roundedClassName="rounded-2xl"
+                />
+              </div>
+            )}
 
+            {/* Current centered cover */}
             <div
-              key={track.id}
-              style={{
-                transform: `translateX(${dragOffsetX}px) scale(${1 - dragProgress * 0.06})`,
-                opacity: 1 - dragProgress * 0.35,
-                transition:
-                  dragOffsetX === 0 && !isTransitioning
-                    ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease'
-                    : isTransitioning
-                      ? 'transform 145ms cubic-bezier(0.4, 0, 1, 1), opacity 145ms ease'
-                      : 'none',
-              }}
-              className={`relative w-56 h-56 sm:w-72 sm:h-72 lg:w-80 lg:h-80 shrink-0 pointer-events-none ${enterAnimClass}`}
+              key={`curr-${track.id}`}
+              style={getCardStyle(0)}
+              className="absolute w-56 h-56 sm:w-64 sm:h-64 lg:w-72 lg:h-72 pointer-events-none will-change-transform"
             >
               <CoverArt
                 src={coverUrl}
                 alt={`${track.title} cover art`}
-                className="w-full h-full shadow-2xl shadow-black/70"
+                className="w-full h-full shadow-2xl shadow-black/80 ring-1 ring-white/[0.08]"
                 iconClassName="w-16 h-16"
-                roundedClassName="rounded-xl"
+                roundedClassName="rounded-2xl"
               />
             </div>
-          </div>
 
-          {/* Horizontal Interactive Volume Meter (never vertical) */}
-          <div
-            className={`w-full max-w-sm flex items-center gap-3 px-3 py-1.5 rounded-xl border transition-colors ${
-              volumeActive
-                ? 'bg-[#1C1C21] border-[#E5A93C]/60'
-                : 'bg-white/[0.04] border-white/[0.08]'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                if (volumePercent > 0) {
-                  lastVolRef.current = volume;
-                  onVolumeChange(0);
-                } else {
-                  onVolumeChange(lastVolRef.current || 0.8);
-                }
-                pulseVolumeMeter();
-              }}
-              className="text-[#E5A93C] hover:opacity-80 transition-opacity shrink-0"
-              aria-label={volumePercent === 0 ? 'Unmute volume' : 'Mute volume'}
-            >
-              {volumePercent === 0 ? (
-                <VolumeX className="w-4 h-4" />
-              ) : (
-                <Volume2 className="w-4 h-4" />
-              )}
-            </button>
-            <div className="relative flex-1 h-5 flex items-center">
-              <div className="w-full h-1.5 rounded-full bg-white/[0.12] overflow-hidden">
-                <div
-                  className="h-full bg-[#E5A93C] rounded-full transition-[width] duration-75"
-                  style={{ width: `${volumePercent}%` }}
+            {/* Next peeking cover */}
+            {nextTrack && (
+              <div
+                key={`next-${nextTrack.id}`}
+                style={getCardStyle(1)}
+                className="absolute w-56 h-56 sm:w-64 sm:h-64 lg:w-72 lg:h-72 pointer-events-none will-change-transform"
+              >
+                <CoverArt
+                  src={nextCoverUrl}
+                  alt={`${nextTrack.title} cover art`}
+                  className="w-full h-full shadow-2xl shadow-black/60"
+                  iconClassName="w-14 h-14"
+                  roundedClassName="rounded-2xl"
                 />
               </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.01}
-                value={volume}
-                aria-label="Horizontal volume slider"
-                onChange={(e) => {
-                  onVolumeChange(Number(e.target.value));
-                  pulseVolumeMeter();
-                }}
-                className="studio-slider absolute inset-0 w-full"
-              />
-            </div>
-            <span className="text-[11px] font-mono tabular-nums text-[#C8C6C0] w-9 text-right shrink-0">
-              {volumePercent}%
-            </span>
+            )}
+
+            {/* Transient horizontal volume pill shown only when scrolling/dragging up or down */}
+            {volumeActive && (
+              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
+                <div className="flex items-center gap-3 px-4 py-2 rounded-2xl bg-[#1C1C21]/95 border border-white/[0.1] shadow-xl">
+                  {volumePercent === 0 ? (
+                    <VolumeX className="w-4 h-4 text-[#E5A93C]" />
+                  ) : (
+                    <Volume2 className="w-4 h-4 text-[#E5A93C]" />
+                  )}
+                  <div className="w-28 h-1.5 rounded-full bg-white/[0.14] overflow-hidden">
+                    <div
+                      className="h-full bg-[#E5A93C] rounded-full"
+                      style={{ width: `${volumePercent}%` }}
+                    />
+                  </div>
+                  <span className="text-[11px] font-mono tabular-nums text-[#F2F0EB] w-8 text-right">
+                    {volumePercent}%
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
           <p className="text-[11px] text-[#7A7974] -mt-2 text-center">
