@@ -35,8 +35,9 @@ object LrcParser {
                 continue
             }
 
-            OFFSET_REGEX.find(line)?.let {
-                fileOffsetMs = it.groupValues[1].toLongOrNull() ?: 0L
+            val offsetMatch = OFFSET_REGEX.find(line)
+            if (offsetMatch != null) {
+                fileOffsetMs = offsetMatch.groupValues[1].toLongOrNull() ?: 0L
                 continue
             }
 
